@@ -1,14 +1,7 @@
 # SETA 教学辅助系统（Java 版）
 
 软件需求工程课程项目：Spring Boot 3.3.5 + MySQL 8 + Thymeleaf / 原生 jQuery 页面，
-保留原有 `` 接口路径、接口参数与页面交互。
-
-## 在线演示部署
-
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/c3400347391-collab/SETA_system-master)
-
-仓库已包含 `Dockerfile`、`render.yaml` 和演示数据，可在 Render 免费计划一键部署
-（Spring Boot + 内置 MariaDB）。详细步骤见 [docs/DEPLOY_RENDER.md](docs/DEPLOY_RENDER.md)。
+保留原有接口路径、接口参数与页面交互。
 
 ## 快速启动
 
