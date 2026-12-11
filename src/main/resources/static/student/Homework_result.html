@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/student/Homework_result.html?hid=（学生端「作业评分明细」，量规得分 + 能力画像）
+  功能：展示某次作业的总评得分、逐项评分（满分/权重/得分/档位/档位说明/评语）、能力画像雷达图、
+        历次作业得分率趋势与总评语；数据由 /js/rubric-student.js 在页面加载后填充。
+  接口：GET /rubric/student/detail?hid=   评分明细（/js/rubric-student.js 的 apiGet 调用，
+                                              属「评分量规」模块，不在本模块 Java 内）
+        GET /student/reminder/list        24h 截止提醒（/js/seta-ui.js 全局调用）
+  跳转：面包屑「我的课程」/导航首页/「返回作业详情」按钮 → Course_list.html（当前未回指作业详情页）；
+        「登出」→ ../logout/logout
+  后端：本页不直接调用本模块 Java端点；评分数据后端见评分量规模块（RubricController 等）
+  说明：#backLink 文案为「返回作业详情」但 href 固定为 Course_list.html，与文案不一致。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>作业评分明细 · 软件工程教学辅助系统</title>
+    <meta name="description" content="SETA 学生端作业评分明细：总评得分、逐项得分与档位说明、能力画像与历次得分趋势。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="Course_list.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li class="active"><a href="Course_list.html"><span class="glyphicon glyphicon-home"></span>我的课程</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container seta-mt" id="main">
+
+        <ul class="breadcrumb">
+            <li><a href="Course_list.html">我的课程</a></li>
+            <li class="active">作业评分明细</li>
+        </ul>
+
+        <!-- ======================= 版块标题 ======================= -->
+        <div class="seta-section">
+            <div>
+                <span class="seta-section__eyebrow">Assessment</span>
+                <h1 class="seta-section__title" id="hwName"></h1>
+                <p class="seta-section__desc" id="metaLine"></p>
+            </div>
+        </div>
+
+        <div class="seta-card">
+            <div class="seta-card__body seta-flex seta-flex--between">
+                <div class="seta-flex">
+                    <span class="seta-chip seta-chip--primary"><span class="glyphicon glyphicon-stats"></span><span id="courseName"></span></span>
+                    <span class="label label-default" id="hwType"></span>
+                </div>
+                <a id="backLink" class="btn btn-default btn-sm" href="Course_list.html">
+                    <span class="glyphicon glyphicon-arrow-left"></span>返回作业详情
+                </a>
+            </div>
+        </div>
+
+        <!-- ======================= 总评 ======================= -->
+        <div id="summary"></div>
+
+        <!-- ======================= 评分明细 + 能力画像 ======================= -->
+        <div class="row seta-mt">
+            <div class="col-md-8">
+                <div class="seta-table-card">
+                    <div class="seta-card__body seta-flex seta-flex--between">
+                        <div class="seta-flex">
+                            <span class="seta-chip seta-chip--primary"><span class="glyphicon glyphicon-list"></span>评分明细</span>
+                            <span class="seta-chip seta-tiny">每一项的得分、档位与扣分说明</span>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                            <tr>
+                                <th>评分维度</th>
+                                <th>满分</th>
+                                <th>权重</th>
+                                <th>得分</th>
+                                <th>档位</th>
+                                <th>档位说明</th>
+                                <th>评语</th>
+                            </tr>
+                            </thead>
+                            <tbody id="itemRows"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-target"></span>能力画像</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <p class="seta-muted seta-tiny">个人 vs 班级平均得分率。</p>
+                        <canvas id="radarChart" class="chart" style="height:320px"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 趋势 + 总评语 ======================= -->
+        <div class="row">
+            <div class="col-md-8">
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-stats"></span>历次作业得分率</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <canvas id="trendChart" class="chart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-comment"></span>总评语</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <div id="commentBox" class="seta-prose">暂无总评语</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <h4>软件工程教学辅助系统</h4>
+                <p>
+                    成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+<script src="/js/seta-chart.js"></script>
+<script src="/js/rubric-student.js"></script>
+</body>
+</html>

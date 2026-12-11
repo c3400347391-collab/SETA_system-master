@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/common/messageManagement/message_manage.html（站内私信：收件箱 / 已发送）
+  角色：学生、教师、助教通用；不区分身份，列表按 session.userID 与 userType 过滤，
+        未登录时 find_message 返回空数组，页面显示空状态。
+  功能：两个标签页——收件箱（发件人/主题/日期/已读状态，未读行加 .warning）与已发送（收件人）；
+        行内“查看”打开 #modal-container-view-message 弹窗（弹窗内可“回复/转发”），
+        “删除”调用 delete_message 后刷新当前列表；
+        “发送新消息”打开 #modal-container-message 弹窗，输入对方账号并选学生/教师/助教，
+        输入时实时校验；弹窗“发送”调 forward_message（fid 恒 -1，即新会话）。
+  接口：POST find_message       displayList("send"|"receive")，切换标签/发送成功后刷新
+        POST display_message   checkMessage(mid,type) 填充查看弹窗
+        POST delete_message    deleteMessage(mid)（成功响应被忽略，直接 refreshList()）
+        POST forward_message   msg_send_btn() 发送新消息
+        POST search_name       check_to_user() 校验收件人是否存在并回显姓名
+  跳转：首页/面包屑 goto_index() 按 cookie type → ../../student/Course_list.html 或 ../../teacher/teacher-center.html
+        导航 → ../../BBS/login（论坛）、../infoModify/teacher_info_modify.html（个人中心）、
+               ../../logout/logout（登出）；“发送新消息”另开窗口 forward_message.html
+  后端：MessageManagementController#findMessage / #displayMessage / #deleteMessage /
+        #forwardMessage / #searchName
+  数据：message（列表与删除）；对方姓名来自 student_info / teacher / ta_info
+  备注：系统提醒（作业截止等，fromid=NULL）在列表与弹窗中显示为“系统通知”。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>私信 · 软件工程教学辅助系统</title>
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/jquery.json.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+    <style>
+        /* 列表为空时展示空状态（tbody 内不要有空白节点，:empty 才会成立） */
+        .seta-empty--list { display: none; }
+        .tab-pane:has(tbody:empty) .seta-empty--list { display: block; }
+        .tab-pane:has(tbody:empty) .seta-table-card { display: none; }
+        /* 私信正文保留原始换行 */
+        .seta-pre-wrap { white-space: pre-wrap; }
+    </style>
+<script>
+    function checkMessage(mid,type){
+    var data={};
+    data.mid=mid;
+    data.type=type;
+    console.log(data);
+    url="display_message";
+    $.ajax({
+        type: 'post',
+        dataType: "json",
+        data: JSON.stringify(data),
+        url: url,
+        contentType : "application/text",
+        success: function (data) {
+            current_username = data.username;
+            current_usertype = data.tftype;
+            $("#msg-view-nam").text(data.name);
+            $("#msg-view-title").text(data.title);
+            $("#msg-view-content").text(data.content);
+        },
+        erro: function (data) {
+            alert("ajax传输失败！");
+        }
+    });
+    }
+
+    function displayList(type){
+            var data={};
+            data.type=type;
+            console.log(data);
+            var url="find_message";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: $.toJSON(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    var state="";
+                    var classType="";
+                    if(type=="send") {
+                        $("#sendTable").empty();
+
+                        for (i in data) {
+                            $("#sendTable").append("<tr "+classType+"><td>" + data[i].number +
+                                    "</td><td>" + data[i].name +
+                                    "</td><td>" + data[i].title +
+                                    "</td><td>" + data[i].date +
+                                    "</td><td>" + state +
+                                    "</td><td>" + "<a type=\"button\" class=\"btn\" "+'data-toggle="modal" href="#modal-container-view-message"'+"id=\"check_2_"+data[i].number+"\">查看</a>" + "<a type=\"button\" class=\"btn\" id=\"delete_2_"+data[i].number+"\">删除</a>" +
+                                    "</td><tr>");
+                            addSendEvent("check_2_"+data[i].number,data[i].mid);
+                            addDeleteEvent("delete_2_"+data[i].number,data[i].mid);
+                        }
+                    }
+                    else{
+                        $("#receiveTable").empty();
+                        for (i in data) {
+                            if(data[i].ifread==0){
+                                state="未读";
+                                classType="class=\"warning\"";
+                            }
+                            else{
+                                state="已读";
+                                classType="";
+                            }
+                            $("#receiveTable").append("<tr "+classType+"><td>" + data[i].number +
+                                    "</td><td>" + data[i].name +
+                                    "</td><td>" + data[i].title +
+                                    "</td><td>" + data[i].date +
+                                    "</td><td>" + state +
+                                    "</td><td>" + "<a type=\"button\" class=\"btn\" "+'data-toggle="modal" href="#modal-container-view-message"'+"id=\"check_1_"+data[i].number+"\">查看</a>" + "<a type=\"button\" class=\"btn\" id=\"delete_1_"+data[i].number+"\">删除</a>" +
+                                    "</td><tr>");
+                            addReceiveEvent("check_1_"+data[i].number,data[i].mid);
+                            addDeleteEvent("delete_1_"+data[i].number,data[i].mid);
+                        }
+                    }
+                },
+                erro: function (data) {
+                    alert("ajax传输失败！");
+                }
+
+            });
+
+        }
+
+        function refreshList() {
+            if (current_label == "send")
+                displayList("send");
+            else
+                displayList("receive");
+        }
+
+        function deleteMessage(mid){
+            var data={};
+            data.mid=mid;
+            console.log(data);
+            var url="delete_message";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: $.toJSON(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    // if(data.code==200) {
+                    //     alert("删除成功！");
+                    //     location.reload()
+                    // }
+                    // else{
+                    //     alert("删除失败！");
+                    // }
+                    refreshList();
+                },
+                erro:function(data){
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        function addSendEvent(id,mid){
+            $("#"+id).on("click",function(){
+                var type="send";
+                checkMessage(mid,type);
+            });
+        }
+
+        function addReceiveEvent(id,mid){
+            $("#"+id).on("click",function(){
+                var type="receive";
+                checkMessage(mid,type);
+            });
+        }
+
+        function addDeleteEvent(id,mid) {
+            $("#"+id).on("click",function(){
+                deleteMessage(mid);
+            });
+        }
+        function msg_clear_btn() {
+            $("#touser").val("");
+            $("#msg-title").val("");
+            $("#msg-content").val("");
+        }
+
+        function msg_revert_btn() {
+            $("#touser").val("");
+            $("#msg-title").val("FWD:"+$("#msg-view-title").text());
+            $("#msg-content").val("转发私信："+$("#msg-view-content").text());
+            $("#checkname").text("");
+        }
+
+        function msg_reply_btn() {
+            $("#touser").val(current_username);
+            if (current_usertype == 0)
+                $("#msg-type-stu").prop("checked", true);
+            else if (current_usertype == 1)
+                $("#msg-type-tea").prop("checked", true);
+            else
+                $("#msg-type-ta").prop("checked", true);
+            $("#msg-title").val("");
+            $("#msg-content").val("");
+            check_to_user();
+        }
+
+        function check_to_user(){
+            to_en=false;
+            if($("#touser").val()=="") {
+                $("#checkname").text("");
+                return;
+            }
+            var touser=$("#touser").val();
+            var data={};
+            data.touser=touser;
+            if ($("#msg-type-stu").prop("checked"))
+                data.totype = "student";
+            else if ($("#msg-type-tea").prop("checked"))
+                data.totype = "teacher";
+            else
+                data.totype = "ta_assist";
+            url="search_name";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: $.toJSON(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data){
+                    if(data.code==200){
+                        to_en=true;
+                        $("#checkname").text("消息将发送给"+data.name);
+                        $("#checkname").css("color", "#0066FF");
+                    }
+                    else{
+                        $("#checkname").text("无效收件人");
+                        $("#checkname").css("color", "#FF0000");
+                    }
+                },
+                erro:function(data){
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+        function msg_send_btn(){
+            var content=$("#msg-content").val();
+            var title=$("#msg-title").val();
+            var touser=$("#touser").val();
+            if ($("#msg-type-stu").prop("checked"))
+                totype = "student";
+            else if ($("#msg-type-tea").prop("checked"))
+                totype = "teacher";
+            else
+                totype = "ta_assist";
+            var action="no";
+            var fid;
+            if(action=="response") {
+                fid = current_mid;
+            }
+            else{
+                fid=-1;
+            }
+
+            var data={};
+            data.content=content;
+            data.title=title;
+            data.touser=touser;
+            data.totype=totype;
+            data.fid=fid;
+            console.log(data);
+            url="forward_message";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: $.toJSON(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if(data.code==200){
+                        refreshList();
+                    }
+                    else{
+                        alert(data.result);
+                    }
+                },
+                erro:function(data){
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        $(document).ready(function(){
+            $("#sendMessage").on("click",function(){
+                window.open("forward_message.html");
+            });
+            $("#sendedSection").on("click",function(){
+                current_label = "send";
+                refreshList(current_label);
+            });
+            $("#receivedSection").on("click",function(){
+                current_label = "receive";
+                refreshList(current_label);
+            });
+            current_label = "receive";
+            refreshList();
+        });
+
+
+        function getCookie(cname)
+          {
+            var name = cname + "=";
+            var ca = document.cookie.split(';');
+            for(var i = 0; i < ca.length; i++) {
+              var c = ca[i].trim();
+              if (c.indexOf(name) == 0)
+                return c.substring(name.length, c.length);
+            }
+            return "";
+          }
+
+        function goto_index() {
+            if (getCookie("type") == "student")
+                window.location.href="../../student/Course_list.html";
+            else
+                window.location.href="../../teacher/teacher-center.html";
+        }
+    </script>
+</head>
+<body>
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="javascript:void(0)" onclick="goto_index()">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li>
+                    <a href="javascript:void(0)" onclick="goto_index()">
+                        <span class="glyphicon glyphicon-home" aria-hidden="true"></span>首页
+                    </a>
+                </li>
+                <li class="active">
+                    <a href="message_manage.html">
+                        <span class="glyphicon glyphicon-envelope" aria-hidden="true"></span>私信
+                    </a>
+                </li>
+                <li>
+                    <a href="../../BBS/login">
+                        <span class="glyphicon glyphicon-comment" aria-hidden="true"></span>论坛
+                    </a>
+                </li>
+                <li>
+                    <a href="../infoModify/teacher_info_modify.html">
+                        <span class="glyphicon glyphicon-user" aria-hidden="true"></span>个人中心
+                    </a>
+                </li>
+                <li>
+                    <a href="../../logout/logout">
+                        <span class="glyphicon glyphicon-off" aria-hidden="true"></span>登出
+                    </a>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container">
+        <ul class="breadcrumb">
+            <li><a href="javascript:void(0)" onclick="goto_index()">首页</a></li>
+            <li class="active">私信</li>
+        </ul>
+
+        <div class="seta-section">
+            <div>
+                <span class="seta-section__eyebrow">Messages</span>
+                <h2 class="seta-section__title">我的私信</h2>
+                <p class="seta-section__desc">收件箱与已发送消息，支持查看、回复、转发与删除。</p>
+            </div>
+            <div class="seta-flex">
+                <button type="button" class="btn btn-primary" data-toggle="modal" href="#modal-container-message">
+                    <span class="glyphicon glyphicon-plus" aria-hidden="true"></span>发送新消息
+                </button>
+            </div>
+        </div>
+
+        <div class="tabbable" id="tabs-489076">
+            <ul class="nav nav-tabs">
+                <li class="active">
+                    <a href="#receivedPanel" data-toggle="tab" id="receivedSection">
+                        <span class="glyphicon glyphicon-envelope" aria-hidden="true"></span>收件箱
+                    </a>
+                </li>
+                <li>
+                    <a href="#sendedPanel" data-toggle="tab" id="sendedSection">
+                        <span class="glyphicon glyphicon-send" aria-hidden="true"></span>已发送
+                    </a>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <div class="tab-pane active" id="receivedPanel">
+                    <div class="seta-table-card">
+                        <div class="table-responsive">
+                            <table class="table table-hover" name="receiveTable">
+                                <thead>
+                                <tr>
+                                    <th>消息编号</th>
+                                    <th>发件人</th>
+                                    <th>消息主题</th>
+                                    <th>日期</th>
+                                    <th>状态</th>
+                                    <th>操作</th>
+                                </tr>
+                                </thead>
+                                <tbody id="receiveTable"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="seta-empty seta-empty--list">
+                        <div class="seta-empty__icon"><span class="glyphicon glyphicon-inbox"
+                                                           aria-hidden="true"></span></div>
+                        <div class="seta-empty__title">收件箱暂无消息</div>
+                        <p class="seta-mb-0">收到老师或同学的私信后会显示在这里。</p>
+                    </div>
+                </div>
+
+                <div class="tab-pane" id="sendedPanel">
+                    <div class="seta-table-card">
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                <tr>
+                                    <th>消息编号</th>
+                                    <th>收件人</th>
+                                    <th>消息主题</th>
+                                    <th>日期</th>
+                                    <th>状态</th>
+                                    <th>操作</th>
+                                </tr>
+                                </thead>
+                                <tbody id="sendTable"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="seta-empty seta-empty--list">
+                        <div class="seta-empty__icon"><span class="glyphicon glyphicon-send"
+                                                           aria-hidden="true"></span></div>
+                        <div class="seta-empty__title">还没有发出私信</div>
+                        <p class="seta-mb-0">点击右上角「发送新消息」开始第一次沟通。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- ======================= 发送私信 ======================= -->
+<div class="modal fade" id="modal-container-message" role="dialog" aria-labelledby="send-message-label"
+     aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+                <h4 class="modal-title" id="send-message-label">
+                    <span class="glyphicon glyphicon-send" aria-hidden="true"></span>发送私信
+                </h4>
+            </div>
+            <div class="modal-body">
+                <form role="form">
+                    <div class="form-group">
+                        <label for="touser">对方账号</label>
+                        <input type="text" class="form-control" name="touser" id="touser"
+                               oninput="check_to_user()" placeholder="输入对方用户名">
+                        <div class="seta-choice-group seta-mt">
+                            <label class="seta-choice">
+                                <input type="radio" name="hwtype" id="msg-type-stu" onclick="check_to_user()" checked>
+                                <span class="seta-choice__dot"></span>学生
+                            </label>
+                            <label class="seta-choice">
+                                <input type="radio" name="hwtype" id="msg-type-tea" onclick="check_to_user()">
+                                <span class="seta-choice__dot"></span>教师
+                            </label>
+                            <label class="seta-choice">
+                                <input type="radio" name="hwtype" id="msg-type-ta" onclick="check_to_user()">
+                                <span class="seta-choice__dot"></span>助教
+                            </label>
+                        </div>
+                        <div class="help-block" id="checkname"></div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="msg-title">标题</label>
+                        <input type="text" class="form-control" id="msg-title">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="msg-content">内容</label>
+                        <textarea rows="5" class="form-control" id="msg-content"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-danger" onclick="msg_clear_btn()">清除</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="msg_send_btn()">发送</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 查看私信 ======================= -->
+<div class="modal fade" id="modal-container-view-message" role="dialog" aria-labelledby="view-message-label"
+     aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+                <h4 class="modal-title" id="view-message-label">
+                    <span class="glyphicon glyphicon-envelope" aria-hidden="true"></span>查看私信
+                </h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>对方名称</label>
+                    <div class="seta-ink" id="msg-view-nam"></div>
+                </div>
+                <div class="form-group">
+                    <label>标题</label>
+                    <h4 class="seta-mt-0" id="msg-view-title"></h4>
+                </div>
+                <div class="form-group seta-mb-0">
+                    <label>内容</label>
+                    <div class="alert alert-info seta-pre-wrap seta-mb-0" id="msg-view-content"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="msg_revert_btn()"
+                        data-toggle="modal" href="#modal-container-message">转发</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="msg_reply_btn()"
+                        data-toggle="modal" href="#modal-container-message">回复</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <h4>软件工程教学辅助系统</h4>
+                <p>
+                    成员组成: 崔杰伦/刘志波/段美卉/朱梓琪/于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/teacher/teacher-center.html（教师/助教登录后的“我的课程”首页）
+  角色：session.userType 为 teacher 或 TA，两种身份共用本页（仅“个人中心”链接不同）
+  功能：按当前小时生成问候语；拉取本人课程并渲染课程卡片；点卡片进入课程主页
+  接口：POST /teacher/info  页面内 postJSON("info")
+        → body{type:"teacher"|"TA", name, courses[{coid,coname,college,cotype,plan}]}
+  跳转：课程卡片按钮 selectCourse() → course.html?coid=
+        导航 → ../timetable.html、rubric.html、../common/messageManagement/message_manage.html、
+               ../BBS/login、../common/infoModify/teacher_info_modify.html
+               （type=TA 时脚本把该链接改为 ../common/infoModify/ta_info_modify.html）
+               ../logout/logout
+  入口：/index.html 与 /common/login/login.html 登录成功后的教师/助教跳转目标
+  后端：TeacherController#info（会话与归属校验见 TeacherAuth）
+  副作用：把 name/type 写入 cookie，供 course.html、class.html 判断身份与按钮权限
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>我的课程 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="教师控制台：查看我开设的课程，进入课程主页管理班级、通知与教学资源。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/jquery.json.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+    <script>
+      function postJSON(url, jsonStr, successFunction, async=true) {
+        $.ajax({
+          url : url,
+          type : 'POST',
+          data : jsonStr,
+          async: async,
+          dataType : 'json',
+          contentType : 'application/text',
+          success : function(response, status, xhr) {
+            if (status != "success")
+              alert("未知错误");
+            else if (response['code'] != 0)
+              alert("错误"+response['code']+"："+response['msg']);
+            else successFunction(response);
+          },
+          error : function(xhr, error, exception) {
+              // handle the error.
+              alert(exception.toString());
+          }
+        });
+      }
+      function getCookie(cname)
+      {
+        var name = cname + "=";
+        var ca = document.cookie.split(';');
+        for(var i = 0; i < ca.length; i++) {
+          var c = ca[i].trim();
+          if (c.indexOf(name) == 0)
+            return c.substring(name.length, c.length);
+        }
+        return "";
+      }
+      function selectCourse(coid) {
+        self.location = "course.html?coid=" + coid;
+      }
+      function addCourse(coname, college, cotype, plan, coid) {
+        html = '';
+        html += '<article class="course-card">';
+        html += '  <span class="course-card__badge">' + college + ' · ' + cotype + '</span>';
+        html += '  <h3 class="course-card__title">' + coname + '</h3>';
+        html += '  <p class="course-card__desc seta-clamp-3">' + plan + '</p>';
+        html += '  <div class="course-card__foot">';
+        html += '    <span class="course-card__meta"><span class="glyphicon glyphicon-book"></span>课程主页</span>';
+        html += '    <button type="button" class="course-card__action" onclick="selectCourse(' + coid + ')">进入课程<span class="glyphicon glyphicon-arrow-right"></span></button>';
+        html += '  </div>';
+        html += '</article>';
+        $("#courses").append(html);
+      }
+    </script>
+  	<script>
+      $(document).ready(function() {
+        var request = {};
+        var jsonStr = $.toJSON(request);
+        postJSON("info", jsonStr, function showResponse(response) {
+          $("#courses").empty();
+          var courses = response.body.courses;
+          for (var i = 0; i < courses.length; i++) {
+            addCourse(courses[i].coname, courses[i].college, courses[i].cotype, courses[i].plan, courses[i].coid);
+          }
+
+          $("#name").text(response.body.name);
+          if (response.body.type == "teacher")
+            $("#type").text("教师");
+          else
+            $("#type").text("助教");
+
+          // 助教与教师共用本页，但个人资料页不同：助教必须进 ta_info_modify.html，
+          // 否则会以 taid 去查教师表（taid=1 与 tid=1 撞号）显示/改到别人的资料。
+          if (response.body.type == "TA")
+            $("#profileLink").attr("href", "../common/infoModify/ta_info_modify.html");
+
+          var oDate = new Date();
+          if (oDate.getHours() < 6)
+            $("#greet").text("。注意休息，深夜好！");
+          else if (oDate.getHours() < 8)
+            $("#greet").text("。新的一天，清晨好！");
+          else if (oDate.getHours() < 12)
+            $("#greet").text("。新的一天，上午好！");
+          else if (oDate.getHours() < 14)
+            $("#greet").text("。新的一天，中午好！");
+          else if (oDate.getHours() < 17)
+            $("#greet").text("。新的一天，下午好！");
+          else if (oDate.getHours() < 19)
+            $("#greet").text("。新的一天，黄昏好！");
+          else if (oDate.getHours() < 23)
+            $("#greet").text("。新的一天，晚上好！");
+          else
+            $("#greet").text("，注意休息，深夜好！");
+          document.cookie="name="+response.body.name;
+          document.cookie="type="+response.body.type;
+        });
+      });
+  	</script>
+</head>
+
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="teacher-center.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li class="active"><a href="teacher-center.html"><span class="glyphicon glyphicon-home"></span>首页</a></li>
+                <li><a href="../timetable.html"><span class="glyphicon glyphicon-calendar"></span>课表</a></li>
+                <li><a href="rubric.html"><span class="glyphicon glyphicon-list-alt"></span>量规评价</a></li>
+                <li><a href="../common/messageManagement/message_manage.html"><span class="glyphicon glyphicon-envelope"></span>私信</a></li>
+                <li><a href="../BBS/login"><span class="glyphicon glyphicon-comment"></span>论坛</a></li>
+                <li><a id="profileLink" href="../common/infoModify/teacher_info_modify.html"><span class="glyphicon glyphicon-user"></span>个人中心</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container">
+        <!-- ======================= 问候区 ======================= -->
+        <div class="jumbotron" id="div_greet">
+            <h1><span id="name"></span><span id="type"></span><span id="greet"></span></h1>
+            <p>在这里查看你开设的课程，进入课程主页管理班级、课程通知与教学资源。</p>
+        </div>
+
+        <!-- ======================= 我的课程 ======================= -->
+        <div class="seta-section" id="div_show">
+            <div>
+                <span class="seta-section__eyebrow">Courses</span>
+                <h2 class="seta-section__title">我的课程</h2>
+                <p class="seta-section__desc">点击课程卡片进入课程主页，可管理班级、发布通知、上传教学资源。</p>
+            </div>
+        </div>
+        <div class="seta-grid seta-grid--4" id="courses"></div>
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-5 col-sm-12">
+                <h4>软件工程教学辅助系统</h4>
+                <p>课程通知、教学资料、作业管理、小组协作与在线答疑的一体化教学空间。</p>
+                <p class="seta-tiny">成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲</p>
+            </div>
+            <div class="col-md-3 col-sm-4">
+                <h4>课外学习</h4>
+                <ul class="list-unstyled">
+                    <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                    <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                </ul>
+            </div>
+            <div class="col-md-4 col-sm-4">
+                <h4>友情链接</h4>
+                <ul class="list-unstyled">
+                    <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                    <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+</body>
+</html>

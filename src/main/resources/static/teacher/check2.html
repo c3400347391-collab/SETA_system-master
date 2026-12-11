@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/teacher/check2.html?hid=（作业批改/成绩导入，check.html 的副本页）
+  角色：任课教师，或具有 p_hw_review 的助教
+  功能：与 check.html 完全一致的提交记录列表、逐份批改、打包下载、成绩模板与 CSV 导入；
+        仅页面标题与顶部标签写作“批改与成绩导入”
+  接口：POST /teacher/check                        作业所属课程/班级（面包屑）
+        POST /teacher/homework/detail              作业类型（O 时隐藏下载/导入按钮）
+        POST /teacher/homework/result/list         提交记录
+        POST /teacher/homework/result/viewAnswer   批改弹窗数据
+        POST /teacher/homework/result/checkAnswer  提交评分
+        GET  /teacher/homework/result/download     打包下载 zip（A/U/S）
+        GET  /teacher/homework/result/downloadCSV  成绩模板 CSV（GB2312）
+        POST /teacher/homework/result/exportCSV    导入 CSV（multipart）
+  跳转：站内没有链接指向本页（class.html 只打开 check.html），属遗留副本；
+        如直接访问，面包屑仍可跳 course.html?coid= 与 class.html?clid=
+  后端：TeacherController#check、TeacherHomeworkController#detail、
+        HomeworkResultController#list/#viewAnswer/#checkAnswer/#download/#downloadCSV/#exportCSV
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>作业批改 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="作业批改与成绩导入：查看学生提交情况、逐份批改评分、批量导入与导出成绩。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/jquery.json.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+    <script>
+      function postJSON(url, jsonStr, successFunction, async=true, dataType="json", contentType="application/text") {
+        $.ajax({
+          url : url,
+          type : 'POST',
+          async : async,
+          data : jsonStr,
+          processData : false,
+          dataType : dataType,
+          contentType : contentType,
+          success : function(response, status, xhr) {
+            if (dataType != "json")
+              response = $.parseJSON(response);
+            if (status != "success")
+              alert("未知错误");
+            else if (response['code'] != 0)
+              alert("错误"+response['code']+"："+response['msg']);
+            else successFunction(response);
+          },
+          error : function(xhr, error, exception) {
+              // handle the error.
+              alert(exception.toString());
+          }
+        });
+      }
+      function getCookie(cname)
+      {
+        var name = cname + "=";
+        var ca = document.cookie.split(';');
+        for(var i = 0; i < ca.length; i++) {
+          var c = ca[i].trim();
+          if (c.indexOf(name) == 0)
+            return c.substring(name.length, c.length);
+        }
+        return "";
+      }
+      function getRequest() {
+        var url = window.location.search;
+        var theRequest = new Object();
+        if (url.indexOf("?") == 0) {
+          var str = url.substr(1);
+          strs = str.split("&");
+          // return strs[0].split("=")[1];
+          for (var i = 0; i < strs.length; i++)
+            theRequest[strs[i].split("=")[0]] = strs[0].split("=")[1];
+        }
+        return theRequest;
+      }
+      function sort_by(str, reverse=true) {
+        if (reverse)
+          sort_by_object[str] = !sort_by_object[str];
+        if (str == 'STATUS') {
+          if (sort_by_object[str] == true)
+            results.sort(function(a, b) { return a.checked < b.checked; });
+          else
+            results.sort(function(a, b) { return a.checked > b.checked; });
+        } else if (str == 'SID') {
+          if (sort_by_object[str] == true)
+            results.sort(function(a, b) { return a.sid < b.sid; });
+          else
+            results.sort(function(a, b) { return a.sid > b.sid; });
+        } else if (str == 'NAME') {
+          if (sort_by_object[str] == true)
+            results.sort(function(a, b) { return a.name < b.name; });
+          else
+            results.sort(function(a, b) { return a.name > b.name; });
+        } else if (str == 'TIME') {
+          if (sort_by_object[str] == true)
+            results.sort(function(a, b) { return a.uploadtime < b.uploadtime; });
+          else
+            results.sort(function(a, b) { return a.uploadtime > b.uploadtime; });
+        } else {
+          if (sort_by_object[str] == true)
+            results.sort(function(a, b) { return a.score < b.score; });
+          else
+            results.sort(function(a, b) { return a.score > b.score; });
+        }
+        show_results();
+      }
+      function show_results() {
+        $("#result_list").empty();
+        for (var i = 0; i < results.length; i++)
+          addResult(results[i]);
+        if (results.length == 0)
+          $("#result_list").append("<tr><td colspan='7' class='seta-empty-cell'>暂无学生提交记录</td></tr>");
+      }
+      function addResult(r) {
+        var html;
+        var status;
+        var timeLabel;
+        if (r.uploadtime < homework.end_t)
+          timeLabel = '<span class="label label-success">按时</span>';
+        else
+          timeLabel = '<span class="label label-danger">逾期</span>';
+        if (r.checked == 1) {
+          html  = "<tr>";
+          status = '<span class="label label-success">已批改</span>';
+        }
+        else {
+          html  = "<tr class='warning'>";
+          status = '<span class="label label-warning">未批改</span>';
+        }
+        html += "  <td>"+status+"</td>";
+        html += "  <td>"+r.sid+"</td>";
+        html += "  <td>"+r.name+"</td>";
+        html += "  <td>"+timeLabel+' '+r.uploadtime+"</td>";
+        html += "  <td>"+r.score+"</td>";
+        if (r.comment.length > 10)
+          html += "  <td>"+r.comment.substr(0, 9)+"…</td>";
+        else
+          html += "  <td>"+r.comment+"</td>";
+        html += "  <td data-toggle='modal' href='#modal-container-review' class='textherf' onclick='review("+r.rid+")'><span class='seta-act'>批改</span></td>";
+        html += "</tr>";
+        $("#result_list").append(html);
+      }
+    </script>
+    <script>
+      function upload_csv() {
+        var fileData = $("#file_uploading");
+        if (fileData.val() == "") {
+          alert("请选择文件后再点击上传");
+          return;
+        }
+        var formData = new FormData();
+        formData.append("file[]", fileData[0].files[0]);
+        formData.append("hid", hid);
+        fileData.val(null);
+        postJSON('../teacher/homework/result/exportCSV', formData, function showResponse(response) {
+          // $("#modal-container-upload").css("display", "none");
+          get_show_results();
+        }, true, "", false);
+      }
+      function get_show_results() {
+        var req = {hid: hid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../teacher/homework/result/list", jsonStr, function showResponse(response) {
+          results = response.body.info;
+          sort_by_object['STATUS'] = false;
+          sort_by('STATUS', false);
+        });
+      }
+      function get_bkg_info() {
+        var html;
+        var req = {hid: hid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../teacher/check", jsonStr, function showResponse(response) {
+          var bkg_info = response.body;
+          html = '<a href="../teacher/course.html?coid='+bkg_info.coid+'">'+bkg_info.coname+'</a>';
+          $("#current_course").html(html);
+          html = '<a href="../teacher/class.html?clid='+bkg_info.clid+'">班级首页</a>';
+          $("#current_class").html(html);
+        });
+      }
+      function get_homework_info() {
+        var req = {hid: hid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../teacher/homework/detail", jsonStr, function showResponse(response) {
+          homework = response.body;
+          if (homework.type == "O") {
+            $("#offline_show_btns").css("display", "none");
+            $("#offline_show_btns-2").css("display", "none");
+          }
+          else {
+            $("#offline_show_btns").css("display", "block");
+            $("#offline_show_btns-2").css("display", "block");
+          }
+          get_show_results();
+        });
+      }
+      function download_single_result(rid) {
+        window.open("../teacher/homework/result/download?hid="+hid+"&type=S&rids[]="+rid);
+      }
+      function download_all_result() {
+        window.open("../teacher/homework/result/download?hid="+hid+"&type=A&rids[]=0");
+      }
+      function download_unchecked_result() {
+        window.open("../teacher/homework/result/download?hid="+hid+"&type=U&rids[]=0");
+      }
+      function download_template() {
+        window.open("../teacher/homework/result/downloadCSV?hid="+hid);
+      }
+      function review_btn() {
+        var req = {rid: current_rid, comment: $("#hw-comment").val()};
+        req.scores = new Array();
+        for (var i = 0; i < qs.length; i++)
+          req.scores.push({score: parseInt($("#score-q"+i).val()), qid: qs[i].qid});
+        var jsonStr = $.toJSON(req);
+        // alert(jsonStr);
+        postJSON("../teacher/homework/result/checkAnswer", jsonStr, function showResponse(response) {
+          get_show_results();
+        });
+      }
+      function review(rid) {
+        var i;
+        current_rid = rid;
+        for (i = 0; i < results.length; i++)
+          if (results[i].rid == rid)
+            break;
+        if (i == results.length)
+          return;
+
+        $("#check-form").empty();
+        var req = {rid: rid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../teacher/homework/result/viewAnswer", jsonStr, function showResponse(response) {
+          re_info = response.body;
+          qs = re_info.homework;
+          var html = "";
+          if (results[i].type == "F" || results[i].type == "G") {
+            html += '<div class="form-group">';
+            html += '  <label class="col-sm-2 control-label">下载作业</label>';
+            html += '  <div class="col-sm-10"><button type="button" class="btn btn-primary" onclick="download_single_result('+rid+')"><span class="glyphicon glyphicon-download"></span>下载</button></div>';
+            html += '</div>';
+            html += view_score(qs[0], 0, i);
+          } else {
+            for (var j = 0; j < qs.length; j++) {
+              var content;
+              if (qs[j].content == undefined)
+                content = "<i>（没有做）</i>";
+              else
+                content = qs[j].content;
+              html += '<div class="form-group">';
+              html += '  <label class="col-sm-2 control-label">第'+(j+1)+'题</label>';
+              if (qs[j].type == "0" || qs[j].type == "1") {
+                html += '  <div class="col-sm-3">'+content+'</div>';
+                html += '  <div class="col-sm-6">（正确答案：'+qs[j].answer+'）</div>';
+              } else {
+                html += '  <div class="col-sm-9">'+content+'</div>';
+              }
+              html += '</div>';
+              html += view_score(qs[j], j);
+            }
+          }
+          html += '<div class="form-group">';
+          html += '  <label class="col-sm-2 control-label">总得分</label>';
+          html += '  <div class="col-sm-3"><p class="form-control-static" id="total-score">0</p></div>';
+          html += '</div>';
+
+          html += '<div class="form-group seta-mb-0">';
+          html += '  <label class="col-sm-2 control-label">评论</label>';
+          html += '  <div class="col-sm-9">';
+          html += '    <input type="text" class="form-control" id="hw-comment" value="'+re_info.comment+'"/>';
+          html += '  </div>';
+          html += '</div>';
+          $("#check-form").append(html);
+          update_score();
+          // view_review(response.body);
+        });
+      }
+      function update_score() {
+        var score, totscore = 0;
+        for (var i = 0; i < qs.length; i++) {
+          score = parseInt($("#score-q"+i).val());
+          if (score < 0)
+            $("#score-q"+i).val(0);
+          else if (score > qs[i].score)
+            $("#score-q"+i).val(qs[i].score);
+          totscore += parseInt($("#score-q"+i).val());
+        }
+        $("#total-score").text(totscore);
+      }
+      function view_score(re_hw, index, hindex=-1) {
+        var html = "";
+        var score;
+        if (hindex == -1) {
+          score = parseInt(re_hw.re_score);
+          if (score == -1) {
+            score = 0;
+            if (re_hw.type == "0" || re_hw.type == "1")
+              if (re_hw.answer == re_hw.content)
+                score = re_hw.score;
+          }
+        } else {
+          score = results[hindex].score;
+        }
+        html += '<div class="form-group">';
+        html += '  <label class="col-sm-2 control-label">得分</label>';
+        html += '  <div class="col-sm-3">';
+        html += '    <input type="number" class="form-control" oninput="update_score()" value="'+ score+'" id="score-q'+index+'"/>';
+        html += '  </div>';
+        html += '  <label class="col-sm-3 control-label">（此题'+re_hw.score+'分）</label>';
+        html += '</div>';
+        return html;
+      }
+      function view_review(info) {
+        $("#check-form").empty();
+        var html = "";
+
+        html += '<div class="form-group">';
+        html += '  <label class="col-sm-2 control-label" id="total-score">总得分</label>';
+        html += '  <div class="col-sm-3">100</div>';
+        html += '</div>';
+
+        html += '<div class="form-group">';
+        html += '  <label class="col-sm-2 control-label">评论</label>';
+        html += '  <div class="col-sm-9">';
+        html += '    <input type="text" class="form-control" id="hw-comment" value="'+info.comment+'"/>';
+        html += '  </div>';
+        html += '</div>';
+
+        $("#check-form").append(html);
+      }
+    </script>
+    <script>
+      $(document).ready(function(){
+        // initialize
+        var request = getRequest();
+        hid = request.hid;
+        sort_by_object = {'STATUS': true, 'SID': true, 'NAME': true, 'TIME': true, 'SCORE': true};
+        get_homework_info();
+        get_bkg_info();
+      });
+  	</script>
+</head>
+
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="teacher-center.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li><a href="teacher-center.html"><span class="glyphicon glyphicon-home"></span>首页</a></li>
+                <li><a href="../common/messageManagement/message_manage.html"><span class="glyphicon glyphicon-envelope"></span>私信</a></li>
+                <li><a href="../BBS/login"><span class="glyphicon glyphicon-comment"></span>论坛</a></li>
+                <li><a href="../common/infoModify/teacher_info_modify.html"><span class="glyphicon glyphicon-user"></span>个人中心</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container" id="div_show">
+        <!-- ======================= 面包屑 ======================= -->
+        <ul class="breadcrumb">
+            <li><a href="teacher-center.html">首页</a></li>
+            <li id="current_course"></li>
+            <li id="current_class"></li>
+            <li class="active" id="current_homework">作业管理</li>
+        </ul>
+
+        <!-- ======================= 顶部工具条 ======================= -->
+        <div class="seta-card">
+            <div class="seta-card__body seta-flex seta-flex--between">
+                <div class="seta-flex">
+                    <span class="seta-chip seta-chip--primary"><span class="glyphicon glyphicon-check"></span>批改与成绩导入</span>
+                    <span class="seta-chip seta-tiny">点击表头可按状态 / 学号 / 姓名 / 时间 / 得分排序</span>
+                </div>
+                <div class="seta-flex">
+                    <div id="offline_show_btns">
+                        <div class="seta-flex">
+                            <button type="button" class="btn btn-default" onclick="download_all_result()">
+                                <span class="glyphicon glyphicon-download"></span>下载所有作业
+                            </button>
+                            <button type="button" class="btn btn-default" onclick="download_unchecked_result()">
+                                <span class="glyphicon glyphicon-download"></span>下载未批改作业
+                            </button>
+                        </div>
+                    </div>
+                    <div id="offline_show_btns-2">
+                        <div class="seta-flex">
+                            <button type="button" class="btn btn-info" data-toggle="modal" href="#modal-container-upload">
+                                <span class="glyphicon glyphicon-upload"></span>批量导入成绩
+                            </button>
+                            <button type="button" class="btn btn-default" onclick="download_template()">
+                                <span class="glyphicon glyphicon-download"></span>下载学生成绩模板
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 提交记录 ======================= -->
+        <div class="seta-table-card">
+            <div class="table-responsive">
+                <table class="table table-hover" id="materials">
+                    <thead class="data_list">
+                    <tr>
+                        <th onclick="sort_by('STATUS')" class="textherf seta-sortable">状态</th>
+                        <th onclick="sort_by('SID')" class="textherf seta-sortable">学号</th>
+                        <th onclick="sort_by('NAME')" class="textherf seta-sortable">姓名</th>
+                        <th onclick="sort_by('TIME')" class="textherf seta-sortable">提交时间</th>
+                        <th onclick="sort_by('SCORE')" class="textherf seta-sortable">得分</th>
+                        <th>评论</th>
+                        <th>批改</th>
+                    </tr>
+                    </thead>
+                    <tbody id="result_list"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-5 col-sm-12">
+                <h4>软件工程教学辅助系统</h4>
+                <p>课程通知、教学资料、作业管理、小组协作与在线答疑的一体化教学空间。</p>
+                <p class="seta-tiny">成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲</p>
+            </div>
+            <div class="col-md-3 col-sm-4">
+                <h4>课外学习</h4>
+                <ul class="list-unstyled">
+                    <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                    <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                </ul>
+            </div>
+            <div class="col-md-4 col-sm-4">
+                <h4>友情链接</h4>
+                <ul class="list-unstyled">
+                    <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                    <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+<!-- ======================= 作业批改 ======================= -->
+<div class="modal fade" id="modal-container-review" role="dialog" aria-labelledby="modify-description" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="modify-description">作业批改</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" role="form" id="check-form"></form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="review_btn()">提交</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 批量导入成绩 ======================= -->
+<div class="modal fade" id="modal-container-upload" role="dialog" aria-labelledby="myModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="myModalLabel">
+                    <span class="glyphicon glyphicon-upload"></span>批量导入成绩
+                </h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group seta-mb-0">
+                    <label for="file_uploading">选择成绩文件</label>
+                    <input id="file_uploading" type="file" name="file[]" class="form-control" value="">
+                    <span class="help-block">请先下载学生成绩模板，按模板填写后再上传。</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="upload_csv()">上传</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

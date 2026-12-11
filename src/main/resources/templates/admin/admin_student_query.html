@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/admin/admin_student_query（学生查询结果页，模板 admin/admin_student_query.html）
+  角色：管理员；AdminPageUtil.logged 校验，未登录 302 → /admin/index
+  功能：展示按 option（学号/姓名）+ keyword 模糊命中的学生表格
+        （编号/姓名/性别/学院/专业/邮箱/手机/邮箱验证/手机验证/操作）；
+        顶部工具条显示结果数与当前关键字，可带隐藏 option 继续筛选；无结果只渲染空状态卡片。
+  接口：GET /admin/admin_student_query            本页“继续筛选”表单
+        GET /admin/admin_student_detail?id1=sid   行内“已选课程”
+        GET /admin/admin_student_delete?id1=sid    行内“删除”
+  跳转：已选课程 → admin_student_detail.html?id1=sid；删除后由后端 alert('删除成功') 跳回 admin_student；
+        面包屑 → admin_main / admin_student
+  后端：AdminStudentController#query/#detail/#delete
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <!-- 管理端导航窄屏折叠规则（由片段统一提供） -->
+    <th:block th:replace="admin/fragments :: navbarStyle"></th:block>
+    <title>学生查询结果 · 软件工程教学辅助系统</title>
+</head>
+
+<body th:with="setaActive='student'">
+    <nav th:replace="admin/fragments :: navbar"></nav>
+
+    <main class="seta-main">
+        <div class="container">
+            <ul class="breadcrumb">
+                <li><a href="admin_main">管理后台</a></li>
+                <li><a href="admin_student">学生管理</a></li>
+                <li class="active">查询结果</li>
+            </ul>
+
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Students</span>
+                    <h2 class="seta-section__title">学生查询结果</h2>
+                    <p class="seta-section__desc">按关键字筛选后的学生列表，可查看已选课程或删除学生记录。</p>
+                </div>
+            </div>
+
+            <!-- 工具条：结果统计 + 继续筛选 -->
+            <div class="seta-card">
+                <div class="seta-card__body seta-flex seta-flex--between">
+                    <div class="seta-flex">
+                        <span class="seta-chip seta-chip--primary" th:text="|共 ${#lists.size(students)} 名学生|">共 0 名学生</span>
+                        <span class="seta-chip" th:if="${param.keyword != null}" th:text="|关键字：${param.keyword}|">关键字</span>
+                    </div>
+                    <form method="get" action="admin_student_query" class="seta-flex" role="form">
+                        <input type="hidden" name="option" th:value="${param.option}">
+                        <div class="seta-search">
+                            <input type="text" name="keyword" th:value="${param.keyword}" placeholder="继续筛选关键字">
+                            <button type="submit" name="button" value="搜索" class="btn btn-primary">
+                                <span class="glyphicon glyphicon-search" aria-hidden="true"></span>搜索
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- 查询结果：无结果时不渲染表格 -->
+            <div th:if="${not #lists.isEmpty(students)}">
+                <div class="seta-table-card">
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>编号</th>
+                                    <th>学生姓名</th>
+                                    <th>性别</th>
+                                    <th>学院</th>
+                                    <th>专业</th>
+                                    <th>邮箱</th>
+                                    <th>手机</th>
+                                    <th>邮箱验证</th>
+                                    <th>手机验证</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="s, st : ${students}">
+                                    <td th:text="${st.count}">1</td>
+                                    <td th:text="${s['name']}"></td>
+                                    <td th:text="${s['gender']}"></td>
+                                    <td th:text="${s['college']}"></td>
+                                    <td th:text="${s['major']}"></td>
+                                    <td th:text="${s['email']}"></td>
+                                    <td th:text="${s['phone']}"></td>
+                                    <td th:text="${s['verified_email']}"></td>
+                                    <td th:text="${s['verified_phone']}"></td>
+                                    <td>
+                                        <a class="seta-act" th:href="'admin_student_detail?id1=' + ${s['sid']}">
+                                            <span class="glyphicon glyphicon-list" aria-hidden="true"></span>已选课程
+                                        </a>
+                                        <a class="seta-act seta-act--danger" th:href="'admin_student_delete?id1=' + ${s['sid']}">
+                                            <span class="glyphicon glyphicon-trash" aria-hidden="true"></span>删除
+                                        </a>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="seta-empty" th:if="${#lists.isEmpty(students)}">
+                <div class="seta-empty__icon"><span class="glyphicon glyphicon-inbox" aria-hidden="true"></span></div>
+                <div class="seta-empty__title">没有匹配的学生</div>
+                <p class="seta-mb-0">换个学号或姓名关键字再试一次，或返回<a href="admin_student">学生管理</a>。</p>
+            </div>
+        </div>
+    </main>
+
+    <div th:replace="admin/fragments :: footer"></div>
+
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/student/Course_TeacherInfo_detail.html?tid=（授课教师信息页）
+  功能：展示教师姓名、职称、院系、性别、手机、邮箱、学历、科研方向、教学评价、科研成果、
+        教学风格、出版书籍、所获荣誉与更多介绍；「游客留言」弹窗可提交意见反馈。
+  接口：POST /student/Course_TeacherInfo_detail  请求体 JSON 串 {tid} → teacher 表整行 JSON
+        POST /leaveMessage                       游客留言表单（不在本模块 Java）
+  跳转：面包屑/导航「首页」→ Course_list.html；「私信」→ /common/messageManagement/message_manage.html；
+        「论坛」→ ../BBS/login；「个人中心」→ ../common/infoModify/student_info_modify.html；
+        「登出」→ ../logout/logout
+  后端：StudentController#teacherInfoDetail（无登录校验；desc_achive 列以 desc_achieve 别名返回）
+  说明：页面按 dataType:'json' 解析，仅成功时回填；fail_no_teacher 等纯文本会走 error 分支 alert("Error!")。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>教师信息 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="SETA 学生端教师信息：教师基本情况、科研方向与教学评价。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+    <script type="text/javascript">
+        $(document).ready(function(){
+            $("#sendMessage").click(function(){
+                $('#leaveMessage').submit();
+                return false;
+            });
+        });
+    </script>
+    <script lang="javascript">
+        function getQueryString(name) {
+            var reg = new RegExp("(^|&)" + name + "=([^&]*)(&|$)", "i");
+            var r = window.location.search.substr(1).match(reg);
+            if (r != null) return unescape(r[2]); return null;
+        }
+        function getCookie(name)
+        {
+            var arr,reg=new RegExp("(^| )"+name+"=([^;]*)(;|$)");
+            if(arr=document.cookie.match(reg))
+                return unescape(arr[2]);
+            else
+                return null;
+        }
+        var tid = getQueryString("tid");
+    </script>
+
+    <script>
+        $(document).ready(function(){
+            url='Course_TeacherInfo_detail';
+            var data={};
+            data.tid=tid;
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success:function(data){
+                    if(data.code == 2)
+                        alert(data.message);
+                    else if(data.code == 1)
+                        alert(data.message);
+                    else {
+                        $("#name").text(data.name);
+                        $("#gender").text(data.gender);
+                        $("#phone").text(data.phone);
+                        $("#mail").text(data.email);
+                        $("#college").text(data.college);
+                        $("#department").text(data.department);
+                        $("#position").text(data.position);
+                        $("#education").text(data.education);
+                        $("#direction").text(data.direction);
+                        $("#evaluation").text(data.past_evaluation);
+                        $("#achieve").text(data.desc_achieve);
+                        $("#teach_type").text(data.desc_teach_type);
+                        $("#publish").text(data.desc_publish);
+                        $("#honor").text(data.desc_honor);
+                        $("#more").text(data.desc_more);
+
+                    }
+                },
+                error:function(xhr,textStatus){
+                    alert("Error!");
+                },
+            })
+        });
+    </script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="Course_list.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li><a href="Course_list.html"><span class="glyphicon glyphicon-home"></span>首页</a></li>
+                <li><a href="/common/messageManagement/message_manage.html"><span class="glyphicon glyphicon-envelope"></span>私信</a></li>
+                <li><a href="../BBS/login"><span class="glyphicon glyphicon-comment"></span>论坛</a></li>
+                <li><a href="../common/infoModify/student_info_modify.html"><span class="glyphicon glyphicon-user"></span>个人中心</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container seta-mt">
+
+        <ul class="breadcrumb">
+            <li><a href="Course_list.html">首页</a></li>
+            <li class="active">教师信息</li>
+        </ul>
+
+        <div class="seta-section">
+            <div>
+                <span class="seta-section__eyebrow">Teacher</span>
+                <h2 class="seta-section__title">教师信息详细介绍</h2>
+                <p class="seta-section__desc">授课教师的基本情况、科研方向与教学评价。</p>
+            </div>
+        </div>
+
+        <!-- ======================= 信息卡片 ======================= -->
+        <section class="seta-card">
+            <div class="seta-card__body">
+                <div class="seta-flex seta-flex--top">
+                    <div><span class="seta-avatar seta-avatar--lg seta-avatar--cyan" aria-hidden="true">师</span></div>
+                    <div class="seta-grow">
+                        <h1 class="seta-mt-0" id="name"></h1>
+                        <div class="seta-flex seta-mb">
+                            <span class="seta-chip seta-chip--primary" id="position"></span>
+                            <span class="seta-chip" id="department"></span>
+                        </div>
+                        <p class="seta-muted seta-mb-0">来自包头师范学院信息科学与技术学院的教学团队。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <div class="seta-table-card">
+            <div class="table-responsive">
+                <table class="table">
+                    <tbody>
+                    <tr>
+                        <th scope="row">性别</th>
+                        <td id="gender"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">手机号码</th>
+                        <td id="phone"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">电子邮箱</th>
+                        <td id="mail"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">学院</th>
+                        <td id="college"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">学历</th>
+                        <td id="education"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row">科研方向</th>
+                        <td id="direction"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ======================= 内容卡片 ======================= -->
+        <div class="seta-grid seta-grid--4">
+            <article class="seta-card seta-mb-0">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-star"></span>教师评价</h3>
+                </div>
+                <div class="seta-card__body">
+                    <p class="seta-mb-0" id="evaluation"></p>
+                </div>
+            </article>
+            <article class="seta-card seta-mb-0">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-education"></span>科研成果</h3>
+                </div>
+                <div class="seta-card__body">
+                    <p class="seta-mb-0" id="achieve"></p>
+                </div>
+            </article>
+            <article class="seta-card seta-mb-0">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-comment"></span>教学风格</h3>
+                </div>
+                <div class="seta-card__body">
+                    <p class="seta-mb-0" id="teach_type"></p>
+                </div>
+            </article>
+            <article class="seta-card seta-mb-0">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-book"></span>出版书籍</h3>
+                </div>
+                <div class="seta-card__body">
+                    <p class="seta-mb-0" id="publish"></p>
+                </div>
+            </article>
+            <article class="seta-card seta-mb-0">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-star"></span>所获荣誉</h3>
+                </div>
+                <div class="seta-card__body">
+                    <p class="seta-mb-0" id="honor"></p>
+                </div>
+            </article>
+            <article class="seta-card seta-mb-0">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-globe"></span>更多</h3>
+                </div>
+                <div class="seta-card__body">
+                    <p class="seta-mb-0" id="more" style="word-break: break-word;"></p>
+                </div>
+            </article>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 意见反馈 ======================= -->
+<div class="modal fade" id="modal-container-365839" role="dialog" aria-labelledby="myModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="myModalLabel">请留下你的建议</h4>
+            </div>
+            <div class="modal-body">
+                <form id="leaveMessage" role="form" method="POST" action="/leaveMessage">
+                    <div class="form-group">
+                        <label for="message_text">留言内容</label>
+                        <textarea name="message_text" id="message_text" class="form-control" rows="6"
+                                  placeholder="课程建议、功能反馈、使用问题……都可以告诉我们"></textarea>
+                    </div>
+                    <div class="form-group seta-mb-0">
+                        <label for="email">邮箱</label>
+                        <input class="form-control" type="email" name="email" id="email"
+                               placeholder="留下邮箱，方便我们回复你">
+                        <span class="help-block">邮箱仅用于回复，不会公开显示。</span>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-primary" id="sendMessage">提交留言</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <h4>软件工程教学辅助系统</h4>
+                <p>
+                    成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+                <li><a href="#modal-container-365839" role="button" data-toggle="modal">意见反馈</a></li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+</body>
+</html>

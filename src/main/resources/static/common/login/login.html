@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/common/login/login.html（登录页，学生 / 教师 / 助教共用）
+  功能：用户名 + 密码 + 身份单选（teacher / student / ta_assist）登录；
+        密码框右侧小眼睛切换明文；失败时 #loginResult 与 alert 同步提示。
+  接口：POST /common/login/login     登录校验（本页 ajax url 写相对路径 "login"）
+        另：全局脚本 seta-ui.js 会在 500ms 后 GET /student/reminder/list 拉取 24 小时内截止作业，
+            未登录或非学生时该接口返回 410，前端静默忽略，不影响登录。
+        登录身份由 name="group" 的单选值决定（teacher / student / ta_assist）。
+  跳转：登录成功 → 学生 ../../student/Course_list.html
+                   教师 / 助教 ../../teacher/teacher-center.html
+        「忘记密码？」→ ../passwordModify/find_pwd.html
+        「立即注册」→ ../register/register.html
+        「返回」按钮 → ../../（站点首页）
+  后端：LoginController#login（查 teacher / student / ta_assist，写 session userID/userName/userType）
+  说明：旧地址 /common/login.html 见同级 common/login.html，由 meta refresh 跳到本页。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>登录 · 软件工程教学辅助系统</title>
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+    <style>
+        /* 密码框右侧的小眼睛（显示/隐藏密码） */
+        .seta-pwd-wrap { position: relative; }
+        .seta-pwd-wrap .form-control { padding-right: 42px; }
+        .seta-pwd-eye {
+            position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+            border: 0; background: transparent; color: #8a93a6;
+            padding: 4px 6px; line-height: 1; cursor: pointer;
+        }
+        .seta-pwd-eye:hover, .seta-pwd-eye:focus { color: #5b5bd6; outline: none; }
+    </style>
+    <script type="text/javascript">
+        // 切换密码显示/隐藏：点击小眼睛在 text 与 password 之间切换
+        function togglePwd(inputId, btn) {
+            var $input = $("#" + inputId);
+            var $icon = $(btn).find("span");
+            if ($input.attr("type") === "password") {
+                $input.attr("type", "text");
+                $icon.removeClass("glyphicon-eye-open").addClass("glyphicon-eye-close");
+                $(btn).attr("title", "隐藏密码");
+            } else {
+                $input.attr("type", "password");
+                $icon.removeClass("glyphicon-eye-close").addClass("glyphicon-eye-open");
+                $(btn).attr("title", "显示密码");
+            }
+        }
+    </script>
+<script type="text/javascript">
+    $(document).ready(function(){
+      $("#login").on("click",function()
+      {
+        var username = $("#username").val();
+        var password = $("#password").val();
+        var group = $('#group input[name="group"]:checked ').val();
+
+        // 登录失败统一提示：区分「未填写」「密码错误」「账号不存在」
+        if (username == "") {
+          $("#loginResult").text("请输入用户名");
+          $("#loginResult").css("color", "#FF0000");
+          alert("请输入用户名");
+          return;
+        }
+        if (password == "") {
+          $("#loginResult").text("请输入密码");
+          $("#loginResult").css("color", "#FF0000");
+          alert("请输入密码");
+          return;
+        }
+
+        var data = {};
+        data.username = username;
+        data.password = password;
+        data.group = group;
+
+        var url = "login";
+
+        console.log(data);
+        $.ajax({
+          type: 'post',
+          dataType: "json",
+          data: JSON.stringify(data),
+          url: url,
+          contentType : "application/text",
+          success: function (data) {
+            if (data.code == 200) {
+              if(group == "student")
+                window.location.href="../../student/Course_list.html";
+              if(group == "teacher")
+                window.location.href="../../teacher/teacher-center.html";
+              if(group == "ta_assist")
+                window.location.href="../../teacher/teacher-center.html";
+            } else if(data.code == 1){
+              $("#loginResult").text("用户名密码不正确");
+              $("#loginResult").css("color", "#FF0000");
+              alert("登录失败：用户名或密码不正确");
+            }
+            else{
+              $("#loginResult").text("不存在该用户");
+              $("#loginResult").css("color", "#FF0000");
+              alert("登录失败：不存在该用户");
+            }
+
+          },
+          error: function (data) {
+            alert("ajax传输失败！");
+          }
+        });
+      });
+    });
+
+  </script>
+</head>
+<body class="seta-auth">
+<div class="auth-layout">
+    <aside class="auth-aside">
+        <div class="auth-aside__brand">软件工程教学辅助系统</div>
+        <div>
+            <h1 class="auth-aside__title">让教与学<br>在一处发生</h1>
+            <p class="auth-aside__desc">课程通知 · 教学资料 · 作业提交 · 小组协作 · 在线答疑</p>
+            <ul class="auth-aside__points">
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>课程通知实时触达</li>
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>作业在线提交与批改</li>
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>教学资料云端共享</li>
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>论坛答疑与小组讨论</li>
+            </ul>
+        </div>
+        <div class="auth-aside__foot">包头师范学院 ·《软件需求工程》课程组</div>
+    </aside>
+
+    <main class="auth-main">
+        <div class="auth-card">
+            <h1 class="auth-card__title">登录</h1>
+            <p class="auth-card__desc">使用学号 / 工号登录教学辅助系统</p>
+
+            <form action="#" method="post">
+                <div class="form-group">
+                    <label for="username">用户名</label>
+                    <input type="text" id="username" name="username" class="form-control"
+                           placeholder="学号 / 工号 / 用户名" autocomplete="username">
+                </div>
+
+                <div class="form-group">
+                    <label for="password">密码</label>
+                    <div class="seta-pwd-wrap">
+                        <input type="password" id="password" name="password" class="form-control"
+                               placeholder="请输入密码" autocomplete="current-password">
+                        <button type="button" class="seta-pwd-eye" title="显示密码" aria-label="显示密码"
+                                onclick="togglePwd('password', this)">
+                            <span class="glyphicon glyphicon-eye-open" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>登录身份</label>
+                    <div class="seta-choice-group" id="group">
+                        <label class="seta-choice">
+                            <input type="radio" id="group_1" name="group" value="teacher">
+                            <span class="seta-choice__dot"></span>我是老师
+                        </label>
+                        <label class="seta-choice">
+                            <input type="radio" id="group_2" name="group" value="student" checked>
+                            <span class="seta-choice__dot"></span>我是学生
+                        </label>
+                        <label class="seta-choice">
+                            <input type="radio" id="group_3" name="group" value="ta_assist">
+                            <span class="seta-choice__dot"></span>我是助教
+                        </label>
+                    </div>
+                </div>
+
+                <p class="auth-card__error" id="loginResult" aria-live="polite"></p>
+
+                <div class="form-group seta-flex">
+                    <button type="button" class="btn btn-primary seta-grow" id="login">登录</button>
+                    <button type="button" class="btn btn-default" id="return" onclick="location='../../'">返回</button>
+                </div>
+            </form>
+
+            <div class="auth-card__links">
+                <a href="../passwordModify/find_pwd.html">忘记密码？</a>
+                <span>还没有账号？<a href="../register/register.html">立即注册</a></span>
+            </div>
+        </div>
+    </main>
+</div>
+</body>
+</html>

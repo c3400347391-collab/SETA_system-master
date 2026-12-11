@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/student/Group_files.html?gid=xxx（学生端「小组文件共享」，问卷第 71 题的增量功能）
+  功能：本组组员上传/下载/删除共享文件（与作业提交分开存放在 upload/group/）；
+        拖拽或选择文件上传（≤200MB），组长可删除任意文件，组员只能删自己上传的。
+  接口：GET  /student/group/file/list?gid=      文件列表 + 小组信息 + is_leader/can_delete
+        POST /student/group/file/upload        上传（multipart：gid + file）
+        GET  /student/group/file/download      下载（?file_id=，返回附件流）
+        POST /student/group/file/delete        删除（JSON 体 {file_id}）
+        GET  /student/reminder/list            24h 截止提醒（/js/seta-ui.js 全局调用）
+  跳转：导航「我的课程」→ /student/Course_list.html；面包屑同址；「课表」→ /timetable.html
+  后端：GroupFileController#list / #upload / #download / #delete
+  说明：gid 只从地址栏正则取（?gid=\d+），取不到时不请求接口、隐藏上传区并提示「缺少小组参数」；
+        当前 static 目录内没有其他页面链接到本页（入口需外部带 gid 打开）。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>小组文件共享 · 软件工程教学辅助系统</title>
+    <meta name="description" content="SETA 学生端小组文件共享：上传、下载本组的协作文件。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="/student/Course_list.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li><a href="/student/Course_list.html"><span class="glyphicon glyphicon-home"></span>我的课程</a></li>
+                <li><a href="/timetable.html"><span class="glyphicon glyphicon-calendar"></span>课表</a></li>
+                <li class="active"><a href="#"><span class="glyphicon glyphicon-folder-open"></span>小组文件共享</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container seta-mt">
+
+        <ul class="breadcrumb">
+            <li><a href="/student/Course_list.html">我的课程</a></li>
+            <li class="active">小组文件共享</li>
+        </ul>
+
+        <div id="toast" class="alert" style="display:none"></div>
+
+        <!-- ======================= 版块标题 ======================= -->
+        <div class="seta-section">
+            <div>
+                <span class="seta-section__eyebrow">Group Files</span>
+                <h1 class="seta-section__title" id="groupTitle">小组文件共享</h1>
+                <p class="seta-section__desc" id="groupDesc">
+                    这里的文件仅本组组员可见，与作业提交分开存放。
+                </p>
+            </div>
+        </div>
+
+        <!-- ======================= 上传区 ======================= -->
+        <div class="seta-drop" id="dropZone">
+            <div class="seta-drop__icon"><span class="glyphicon glyphicon-upload"></span></div>
+            <p class="seta-ink"><strong>把文件拖到这里，或点击选择</strong></p>
+            <input type="file" id="fileInput" style="display:none">
+            <button class="btn btn-primary" id="pickBtn" type="button">
+                <span class="glyphicon glyphicon-upload"></span>选择文件上传
+            </button>
+            <p class="seta-muted seta-tiny seta-mb-0 seta-mt">单个文件最大 200MB</p>
+        </div>
+
+        <!-- ======================= 文件列表 ======================= -->
+        <div class="seta-table-card seta-mt">
+            <div class="seta-card__body seta-flex seta-flex--between">
+                <div class="seta-flex">
+                    <span class="seta-chip seta-chip--primary"><span class="glyphicon glyphicon-folder-open"></span>共享文件</span>
+                    <span class="seta-chip seta-tiny">按上传时间倒序</span>
+                </div>
+                <button class="btn btn-default btn-sm" id="refreshBtn" type="button">
+                    <span class="glyphicon glyphicon-refresh"></span>刷新
+                </button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                    <tr>
+                        <th>文件名</th>
+                        <th style="width:100px">大小</th>
+                        <th style="width:110px">上传者</th>
+                        <th style="width:130px">时间</th>
+                        <th style="width:130px">操作</th>
+                    </tr>
+                    </thead>
+                    <tbody id="fileRows"></tbody>
+                </table>
+            </div>
+            <div id="emptyTip" class="seta-empty seta-mb-0" style="display:none;border:0;border-radius:0">
+                <div class="seta-empty__icon"><span class="glyphicon glyphicon-folder-open"></span></div>
+                <div class="seta-empty__title">本组还没有共享文件</div>
+                <p class="seta-mb-0">上传第一个文件，和队友共享需求文档、设计稿与代码包。</p>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <h4>软件工程教学辅助系统</h4>
+                <p>
+                    成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+<script>
+(function () {
+    'use strict';
+    var gid = (function () {
+        var m = window.location.search.match(/[?&]gid=(\d+)/);
+        return m ? parseInt(m[1], 10) : 0;
+    })();
+
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function humanSize(n) {
+        n = Number(n) || 0;
+        if (n < 1024) return n + ' B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+        return (n / 1024 / 1024).toFixed(1) + ' MB';
+    }
+    function toast(msg, bad) {
+        var $t = $('#toast');
+        $t.removeClass('alert-success alert-danger').addClass(bad ? 'alert-danger' : 'alert-success')
+          .text(msg).show();
+        clearTimeout($t.data('t'));
+        $t.data('t', setTimeout(function () { $t.fadeOut(200); }, 2500));
+    }
+
+    function load() {
+        if (!gid) {
+            $('#groupTitle').text('缺少小组参数');
+            $('#dropZone').hide();
+            return;
+        }
+        fetch('/student/group/file/list?gid=' + gid, { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (!res || res.code !== 0) {
+                    $('#groupTitle').text('无法访问');
+                    $('#groupDesc').text(res ? res.msg : '加载失败');
+                    $('#dropZone').hide();
+                    return;
+                }
+                var g = res.body.group || {};
+                $('#groupTitle').text(g.gname || '小组文件共享');
+                $('#groupDesc').text('本组文件仅组员可见' + (res.body.is_leader ? '（你是组长，可删除任意文件）' : ''));
+                render(res.body.files || []);
+            })
+            .catch(function () { $('#groupDesc').text('网络异常'); });
+    }
+
+    function render(files) {
+        var $b = $('#fileRows').empty();
+        if (!files.length) {
+            $('#emptyTip').show();
+            return;
+        }
+        $('#emptyTip').hide();
+        files.forEach(function (f) {
+            var $tr = $('<tr>').addClass('file-row');
+            $tr.append($('<td>').append($('<a>').attr('href', '/student/group/file/download?file_id=' + f.file_id)
+                .text(f.name)));
+            $tr.append($('<td>').addClass('size').text(humanSize(f.size)));
+            $tr.append($('<td>').text(f.uploader_name || f.uploader_sid));
+            $tr.append($('<td>').addClass('size').text(f.uploadtime || ''));
+            var $ops = $('<td>');
+            $ops.append($('<a>').addClass('btn btn-xs btn-default')
+                .attr('href', '/student/group/file/download?file_id=' + f.file_id).text('下载'));
+            if (f.can_delete) {
+                $ops.append(' ');
+                $ops.append($('<button>').addClass('btn btn-xs btn-danger btn-del')
+                    .attr('data-id', f.file_id).text('删除'));
+            }
+            $tr.append($ops);
+            $b.append($tr);
+        });
+    }
+
+    function upload(file) {
+        if (!file) return;
+        var fd = new FormData();
+        fd.append('gid', gid);
+        fd.append('file', file);
+        toast('正在上传…');
+        fetch('/student/group/file/upload', { method: 'POST', credentials: 'same-origin', body: fd })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (res && res.code === 0) { toast('上传成功'); load(); }
+                else { toast(res ? res.msg : '上传失败', true); }
+            })
+            .catch(function () { toast('上传失败', true); });
+    }
+
+    $('#pickBtn').on('click', function () { $('#fileInput').click(); });
+    $('#fileInput').on('change', function () { upload(this.files[0]); this.value = ''; });
+    $('#dropZone').on('click', function (e) { if (e.target === this) $('#fileInput').click(); });
+    $('#dropZone').on('dragover', function (e) { e.preventDefault(); $(this).css('border-color', '#4f46e5'); });
+    $('#dropZone').on('dragleave', function () { $(this).css('border-color', ''); });
+    $('#dropZone').on('drop', function (e) {
+        e.preventDefault();
+        $(this).css('border-color', '');
+        if (e.originalEvent.dataTransfer.files.length) upload(e.originalEvent.dataTransfer.files[0]);
+    });
+    $('#refreshBtn').on('click', load);
+    $('#fileRows').on('click', '.btn-del', function () {
+        var id = $(this).attr('data-id');
+        if (!confirm('确定删除这个文件？')) return;
+        fetch('/student/group/file/delete', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/text' },
+            body: JSON.stringify({ file_id: Number(id) })
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            if (res && res.code === 0) { toast('已删除'); load(); }
+            else { toast(res ? res.msg : '删除失败', true); }
+        });
+    });
+
+    load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/teacher/class.html?clid=（班级工作台）
+  角色：教师 / 助教；助教登录时隐藏“我的助教”和助教管理面板，并按自身权限位禁用按钮
+  功能：本班作业卡片（发布/编辑/删除/批改入口）、我的助教增删改密、助教权限查看与编辑
+  接口：POST /teacher/class                班级信息（课程链接、应交人数）
+        POST /teacher/homework/list        本班作业（timetype 决定状态色）
+        POST /teacher/homework/delete      删除作业（hid）
+        POST /course/ta/list               助教列表（clid）
+        POST /course/ta/addTA              添加助教（clid/username/password）
+        POST /course/ta/modify             修改助教密码（taid/password）
+        POST /course/ta/delete             删除助教（taid）
+        POST /course/ta/getPermission      本班助教权限位（11 个 p_* 开关）
+        POST /course/ta/modifyPermission   保存权限位
+        POST /course/ta/getPermissionByTA  当前助教自身权限（TA 时控制“发布新作业”等按钮）
+  跳转：发布新作业 → homework.html?clid=&type=publish
+        编辑作业 → homework.html?clid=&type=edit&hid=
+        批改作业 → check.html?hid=（window.open）
+        面包屑课程 → course.html?coid=；顶部导航另见 teacher-center.html 等
+  后端：TeacherController#classInfo、TeacherHomeworkController#list/#delete（本模块）；
+        助教管理接口属课程模块（TaController 等）
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title id="html_title">班级首页 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="班级首页：作业发布与批改入口、助教管理、助教权限设置。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/jquery.json.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+    <script>
+      function postJSON(url, jsonStr, successFunction, async=true, dataType="json", contentType="application/text") {
+        $.ajax({
+          url : url,
+          type : 'POST',
+          async : async,
+          data : jsonStr,
+          processData : false,
+          dataType : dataType,
+          contentType : contentType,
+          success : function(response, status, xhr) {
+            if (dataType != "json")
+              response = $.parseJSON(response);
+            if (status != "success")
+              alert("未知错误");
+            else if (response['code'] != 0)
+              alert("错误"+response['code']+"："+response['msg']);
+            else successFunction(response);
+          },
+          error : function(xhr, error, exception) {
+              // handle the error.
+              alert(exception.toString());
+          }
+        });
+      }
+      function getCookie(cname)
+      {
+        var name = cname + "=";
+        var ca = document.cookie.split(';');
+        for(var i = 0; i < ca.length; i++) {
+          var c = ca[i].trim();
+          if (c.indexOf(name) == 0)
+            return c.substring(name.length, c.length);
+        }
+        return "";
+      }
+      function getRequest() {
+        var url = window.location.search;
+        var theRequest = new Object();
+        if (url.indexOf("?") == 0) {
+          var str = url.substr(1);
+          strs = str.split("&");
+          // return strs[0].split("=")[1];
+          for (var i = 0; i < strs.length; i++)
+            theRequest[strs[i].split("=")[0]] = strs[0].split("=")[1];
+        }
+        return theRequest;
+      }
+    </script>
+    <script>
+      function addTA(TA) {
+        var html = "";
+        html += "<tr>";
+        html += "  <td>"+TA.username+"</td>";
+        html += "  <td class='textherf' onclick='modify_TA_btn("+TA.taid+")' data-toggle='modal' href='#modal-container-modify-ta'><span class='seta-act'>编辑</span></td>";
+        html += "  <td class='textherf' onclick='delete_TA_btn("+TA.taid+")'><span class='seta-act seta-act--danger'>删除</span></td>";
+        html += "</tr>";
+        $("#ta-table-body").append(html);
+      }
+      function modify_TA_btn(taid) {
+        for (var i = 0; i < TAs.length; i++)
+          if (TAs[i].taid == taid) {
+            current_taid = taid;
+            $("#modal-username-show").text(TAs[i].username);
+            $("#modal-password-input").val("");
+            return;
+          }
+      }
+      function delete_TA_btn(taid) {
+        for (var i = 0; i < TAs.length; i++)
+          if (TAs[i].taid == taid) {
+            if (confirm("是否确认删除 "+TAs[i].username+" ？")) {
+              var req = {taid: taid};
+              var jsonStr = $.toJSON(req);
+              postJSON("../course/ta/delete", jsonStr, function showResponse(request) {
+                get_show_TAs();
+              });
+            }
+            return;
+          }
+      }
+      function add_ta_ok_btn() {
+        if ($("#add-modal-password-input").val() == "") {
+          alert("密码不能为空");
+          return;
+        }
+        if ($("#add-modal-username-input").val() == "") {
+          alert("账号不能为空");
+          return;
+        }
+        var req = {clid: clid, username: $("#add-modal-username-input").val(), password: $("#add-modal-password-input").val()};
+        $("#add-modal-password-input").val("");
+        $("#add-modal-username-input").val("");
+        var jsonStr = $.toJSON(req);
+        postJSON("../course/ta/addTA", jsonStr, function showResponse(request) {
+          get_show_TAs();
+        });
+      }
+      function modify_ta_ok_btn() {
+        if ($("#modal-password-input").val() == "") {
+          alert("密码不能为空");
+          return;
+        }
+        var req = {taid: current_taid, password: $("#modal-password-input").val()};
+        var jsonStr = $.toJSON(req);
+        postJSON("../course/ta/modify", jsonStr, function showResponse(request) {});
+      }
+      function get_show_TAs() {
+        var req = {clid: clid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../course/ta/list", jsonStr, function showResponse(request) {
+          TAs = request.body.info;
+          $("#ta-table-body").empty();
+          for (var i = 0; i < TAs.length; i++)
+            addTA(TAs[i]);
+          if (TAs.length == 0)
+            $("#ta-table-body").append("<tr><td colspan='3' class='seta-empty-cell'>暂无助教，点击「添加助教」为本班添加</td></tr>");
+        });
+      }
+      function show_pmt(key, value, chinese) {
+        var pmt_ok = '<span class="label label-success">允许'+chinese+'</span>';
+        var pmt_no = '<span class="label label-danger">不允许'+chinese+'</span>';
+        if (value == 0) 
+          $("#"+key).html(pmt_no); 
+        else 
+          $("#"+key).html(pmt_ok);
+      }
+      function get_show_TAPmts() {
+        var req = {clid: clid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../course/ta/getPermission", jsonStr, function showResponse(request) {
+          TAPmts = request.body;
+          show_pmt("p_ma_upload", TAPmts.p_ma_upload, "上传");
+          show_pmt("p_ma_modify", TAPmts.p_ma_modify, "修改");
+          show_pmt("p_ma_delete", TAPmts.p_ma_delete, "删除");
+          show_pmt("p_hw_deliver", TAPmts.p_hw_deliver, "发布");
+          show_pmt("p_hw_modify", TAPmts.p_hw_modify, "修改");
+          show_pmt("p_hw_review", TAPmts.p_hw_review, "批改");
+          show_pmt("p_BBS_reply", TAPmts.p_BBS_reply, "论坛回复");
+          show_pmt("p_nt_deliver", TAPmts.p_nt_deliver, "发布");
+          show_pmt("p_nt_modify", TAPmts.p_nt_modify, "修改");
+          show_pmt("p_nt_delete", TAPmts.p_nt_delete, "删除");
+          show_pmt("p_ta_info", TAPmts.p_ta_info, "修改信息");
+        });
+      }
+      function change_chk_state(key, value) {
+        $("#"+key+"-chk").prop("checked", value == 1);
+      }
+      function edit_pmts_btn() {
+        change_chk_state("p_ma_upload", TAPmts.p_ma_upload);
+        change_chk_state("p_ma_modify", TAPmts.p_ma_modify);
+        change_chk_state("p_ma_delete", TAPmts.p_ma_delete);
+        change_chk_state("p_hw_deliver", TAPmts.p_hw_deliver);
+        change_chk_state("p_hw_modify", TAPmts.p_hw_modify);
+        change_chk_state("p_hw_review", TAPmts.p_hw_review);
+        change_chk_state("p_BBS_reply", TAPmts.p_BBS_reply);
+        change_chk_state("p_nt_deliver", TAPmts.p_nt_deliver);
+        change_chk_state("p_nt_modify", TAPmts.p_nt_modify);
+        change_chk_state("p_nt_delete", TAPmts.p_nt_delete);
+        change_chk_state("p_ta_info", TAPmts.p_ta_info);
+      }
+      function edit_ta_pmt_ok_btn() {
+        var req = {clid: clid};
+        req.p_ma_upload = $("#p_ma_upload-chk").is(":checked") ? 1 : 0;
+        req.p_ma_modify = $("#p_ma_modify-chk").is(":checked") ? 1 : 0;
+        req.p_ma_delete = $("#p_ma_delete-chk").is(":checked") ? 1 : 0;
+        req.p_hw_deliver = $("#p_hw_deliver-chk").is(":checked") ? 1 : 0;
+        req.p_hw_modify = $("#p_hw_modify-chk").is(":checked") ? 1 : 0;
+        req.p_hw_review = $("#p_hw_review-chk").is(":checked") ? 1 : 0;
+        req.p_BBS_reply = $("#p_BBS_reply-chk").is(":checked") ? 1 : 0;
+        req.p_nt_deliver = $("#p_nt_deliver-chk").is(":checked") ? 1 : 0;
+        req.p_nt_modify = $("#p_nt_modify-chk").is(":checked") ? 1 : 0;
+        req.p_nt_delete = $("#p_nt_delete-chk").is(":checked") ? 1 : 0;
+        req.p_ta_info = $("#p_ta_info-chk").is(":checked") ? 1 : 0;
+        var jsonStr = $.toJSON(req);
+        postJSON("../course/ta/modifyPermission", jsonStr, function showResponse(request) {
+          get_show_TAPmts();
+        });
+      }
+      function addHomework(hw) {
+        var labelClass;
+        var typeStr;
+        switch (hw.timetype) {
+          case 0: labelClass = "label-primary"; break;
+          case 1: labelClass = "label-success"; break;
+          case 2: labelClass = "label-danger"; break;
+          case 3: labelClass = "label-default"; break;
+        }
+        switch (hw.type) {
+          case "O": typeStr = "个人在线作业"; break;
+          case "F": typeStr = "个人离线作业"; break;
+          case "G": typeStr = "小组离线作业"; break;
+        }
+        html  = '<article class="seta-card">';
+        html += '  <div class="seta-card__head">';
+        html += '    <h3 class="seta-card__title">';
+        html += '      <span class="label ' + labelClass + '"><span class="glyphicon glyphicon-exclamation-sign"></span></span>';
+        html += '      ' + hw.name;
+        html += '    </h3>';
+        html += '    <span class="seta-chip">' + typeStr + '</span>';
+        html += '  </div>';
+        html += '  <div class="seta-card__body">';
+        html += '    <div class="row">';
+        html += '      <div class="col-md-6 col-sm-6">';
+        html += '        <p class="seta-mb-0"><span class="seta-muted">起始时间：</span>' + hw.begin_t + '</p>';
+        html += '        <p class="seta-mb-0"><span class="seta-muted">截止时间：</span>' + hw.end_t + '</p>';
+        html += '        <p class="seta-mb-0"><span class="seta-muted">终止时间：</span>' + hw.hard_ddl + '</p>';
+        html += '      </div>';
+        html += '      <div class="col-md-6 col-sm-6">';
+        html += '        <p class="seta-mb-0"><span class="seta-muted">作业比重：</span>卷面分值 <b>' + hw.score_face + '</b>，占总评分 <b>' + parseInt(hw.score_weight*100) + '</b> 分</p>';
+        html += '        <p class="seta-mb-0"><span class="seta-muted">完成人数：</span><b>' + hw.finish_number + '</b> / ' + class_info.student_num + '</p>';
+        html += '      </div>';
+        html += '    </div>';
+        html += '  </div>';
+        html += '  <div class="seta-card__foot">';
+        if ((getCookie("type") == "TA" && pmts.p_hw_review == 1) || getCookie("type") == "teacher") {
+          html += '    <button type="button" class="seta-act" onclick="check_homework('+hw.hid+')"><span class="glyphicon glyphicon-check"></span>批改作业</button>';
+        }
+        if ((getCookie("type") == "TA" && pmts.p_hw_modify == 1) || getCookie("type") == "teacher") {
+          html += '    <button type="button" class="seta-act seta-act--danger" onclick="delete_homework('+hw.hid+')"><span class="glyphicon glyphicon-trash"></span>删除作业</button>';
+          html += '    <button type="button" class="seta-act" onclick="edit_homework('+hw.hid+')"><span class="glyphicon glyphicon-edit"></span>编辑作业</button>';
+        }
+        html += '  </div>';
+        html += '</article>';
+        $("#div_hw").append(html);
+      }
+      function get_show_homework() {
+        var req = {clid: clid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../teacher/homework/list", jsonStr, function showResponse(response) {
+          $("#div_hw").empty();
+          homeworks = response.body.info;
+          for (var i = 0; i < homeworks.length; i++)
+            addHomework(homeworks[i]);
+          if (homeworks.length == 0)
+            $("#div_hw").append('<div class="seta-empty"><div class="seta-empty__icon"><span class="glyphicon glyphicon-clipboard"></span></div><div class="seta-empty__title">暂无作业</div><p class="seta-mb-0">点击「发布新作业」创建本班的第一份作业。</p></div>');
+        });
+      }
+      function get_class_info() {
+        var html;
+        var req = {clid: clid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../teacher/class", jsonStr, function showResponse(response) {
+          class_info = response.body;
+          html = '<a href="../teacher/course.html?coid='+class_info.coid+'">'+class_info.coname+'</a>';
+          $("#current_course").html(html);
+          get_show_homework();
+        });
+      }
+      function publish_homework() {
+        window.open("homework.html?clid="+clid+"&type=publish");
+      }
+      function check_homework(hid) {
+        window.open("check.html?hid="+hid);
+      }
+      function delete_homework(hid) {
+        var req = {hid: hid};
+        var jsonStr = $.toJSON(req);
+        if (!confirm("是否确认删除作业？"))
+          return;
+        postJSON("../teacher/homework/delete", jsonStr, function showResponse(response) {
+          get_show_homework();
+        });
+      }
+      function edit_homework(hid) {
+        window.open("homework.html?clid="+clid+"&type=edit&hid="+hid);
+      }
+      function get_show_tapmt() {
+        postJSON("../course/ta/getPermissionByTA", "{}", function showResponse(response) {
+          pmts = response.body;
+          if (!pmts) return;
+          $("#edit_ta_pmt_ok_btn").attr("disabled", true);
+          if (pmts.p_hw_deliver == 0)
+            $("#publish_homework_btn").attr("disabled", true);
+
+          // 助教身份提示：把没有权限的操作列出来，避免点了才报错
+          var permNames = {
+            p_ma_upload: "上传资料", p_ma_modify: "修改资料", p_ma_delete: "删除资料",
+            p_hw_deliver: "发布作业", p_hw_modify: "修改作业", p_hw_review: "批改作业",
+            p_BBS_reply: "论坛回复", p_nt_deliver: "发布通知", p_nt_modify: "修改通知",
+            p_nt_delete: "删除通知", p_ta_info: "管理助教"
+          };
+          var missing = [];
+          for (var k in permNames) {
+            if (Number(pmts[k]) === 0) missing.push(permNames[k]);
+          }
+          if (missing.length) {
+            $("#ta_perm_missing").text(missing.join("、"));
+            $("#ta_banner").removeAttr("hidden");
+          }
+        });
+      }
+    </script>
+    <script>
+      $(document).ready(function(){
+        //initialize
+        var request = getRequest();
+        clid = request.clid;
+        if (clid == undefined)
+          return;
+        if (getCookie("type") == "TA") {
+          $("#my_ta").css("display", "none");
+          $("#panel-element-ta").css("display", "none");
+          get_show_tapmt();
+        }
+        else
+          get_show_TAs();
+        get_class_info();
+
+        get_show_TAPmts();
+      });
+  	</script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="teacher-center.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li><a href="teacher-center.html"><span class="glyphicon glyphicon-home"></span>首页</a></li>
+                <li><a href="../common/messageManagement/message_manage.html"><span class="glyphicon glyphicon-envelope"></span>私信</a></li>
+                <li><a href="../BBS/login"><span class="glyphicon glyphicon-comment"></span>论坛</a></li>
+                <li><a href="../common/infoModify/teacher_info_modify.html"><span class="glyphicon glyphicon-user"></span>个人中心</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container">
+
+        <!-- 助教身份提示（仅助教登录时由脚本显示） -->
+        <div id="ta_banner" class="alert alert-warning" hidden>
+            <span class="glyphicon glyphicon-info-sign"></span>
+            <strong>当前以助教身份访问</strong>：你没有以下操作权限——
+            <span id="ta_perm_missing"></span>。如需操作请联系任课教师。
+        </div>
+
+        <!-- ======================= 面包屑 ======================= -->
+        <ul class="breadcrumb">
+            <li><a href="teacher-center.html">首页</a></li>
+            <li class="active" id="current_course"></li>
+            <li class="active" id="current_class">班级首页</li>
+        </ul>
+
+        <!-- ======================= 顶部工具条 ======================= -->
+        <div class="seta-card">
+            <div class="seta-card__body seta-flex seta-flex--between">
+                <div class="seta-flex">
+                    <span class="seta-chip seta-chip--primary"><span class="glyphicon glyphicon-education"></span>班级工作台</span>
+                    <span class="seta-chip"><span class="glyphicon glyphicon-clipboard"></span>作业 · 助教 · 权限</span>
+                </div>
+                <div class="seta-flex">
+                    <button type="button" class="btn btn-primary" onclick="publish_homework()" id="publish_homework_btn">
+                        <span class="glyphicon glyphicon-plus"></span>发布新作业
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 课程作业 ======================= -->
+        <div class="panel-heading">
+            <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058" href="#panel-element-hw"
+               aria-expanded="true">
+                <span class="glyphicon glyphicon-clipboard"></span>课程作业
+            </a>
+        </div>
+        <div id="panel-element-hw" class="panel-collapse collapse in">
+            <div class="panel-body">
+                <div id="div_hw"></div>
+            </div>
+        </div>
+
+        <!-- ======================= 我的助教 ======================= -->
+        <div id="my_ta">
+            <div class="panel-heading">
+                <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058" href="#panel-element-ta"
+                   aria-expanded="true">
+                    <span class="glyphicon glyphicon-user"></span>我的助教
+                </a>
+            </div>
+        </div>
+        <div id="panel-element-ta" class="panel-collapse collapse in">
+            <div class="panel-body">
+                <div class="seta-table-card">
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                            <tr>
+                                <th>账号</th>
+                                <th>编辑</th>
+                                <th>删除</th>
+                            </tr>
+                            </thead>
+                            <tbody id="ta-table-body"></tbody>
+                        </table>
+                    </div>
+                    <div class="seta-card__foot">
+                        <button type="button" class="btn btn-primary" data-toggle="modal" href="#modal-container-add-ta">
+                            <span class="glyphicon glyphicon-plus"></span>添加助教
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 助教权限 ======================= -->
+        <div class="panel-heading">
+            <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058" href="#panel-element-pmt"
+               aria-expanded="true">
+                <span class="glyphicon glyphicon-lock"></span>助教权限
+            </a>
+        </div>
+        <div id="panel-element-pmt" class="panel-collapse collapse in">
+            <div class="panel-body">
+                <div class="seta-grid seta-grid--4">
+                    <div class="seta-card">
+                        <div class="seta-card__head">
+                            <h3 class="seta-card__title">课程资源</h3>
+                        </div>
+                        <div class="seta-card__body">
+                            <p id="p_ma_upload"></p>
+                            <p id="p_ma_modify"></p>
+                            <p class="seta-mb-0" id="p_ma_delete"></p>
+                        </div>
+                        <div class="seta-card__foot">
+                            <button type="button" class="seta-act" data-toggle="modal" href="#modal-container-edit-ta-pmt"
+                                    onclick="edit_pmts_btn()">
+                                <span class="glyphicon glyphicon-edit"></span>编辑
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="seta-card">
+                        <div class="seta-card__head">
+                            <h3 class="seta-card__title">课程通知</h3>
+                        </div>
+                        <div class="seta-card__body">
+                            <p id="p_nt_deliver"></p>
+                            <p id="p_nt_modify"></p>
+                            <p class="seta-mb-0" id="p_nt_delete"></p>
+                        </div>
+                        <div class="seta-card__foot">
+                            <button type="button" class="seta-act" data-toggle="modal" href="#modal-container-edit-ta-pmt"
+                                    onclick="edit_pmts_btn()">
+                                <span class="glyphicon glyphicon-edit"></span>编辑
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="seta-card">
+                        <div class="seta-card__head">
+                            <h3 class="seta-card__title">作业</h3>
+                        </div>
+                        <div class="seta-card__body">
+                            <p id="p_hw_deliver"></p>
+                            <p id="p_hw_modify"></p>
+                            <p class="seta-mb-0" id="p_hw_review"></p>
+                        </div>
+                        <div class="seta-card__foot">
+                            <button type="button" class="seta-act" data-toggle="modal" href="#modal-container-edit-ta-pmt"
+                                    onclick="edit_pmts_btn()">
+                                <span class="glyphicon glyphicon-edit"></span>编辑
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="seta-card">
+                        <div class="seta-card__head">
+                            <h3 class="seta-card__title">其他</h3>
+                        </div>
+                        <div class="seta-card__body">
+                            <p id="p_BBS_reply"></p>
+                            <p class="seta-mb-0" id="p_ta_info"></p>
+                        </div>
+                        <div class="seta-card__foot">
+                            <button type="button" class="seta-act" data-toggle="modal" href="#modal-container-edit-ta-pmt"
+                                    onclick="edit_pmts_btn()">
+                                <span class="glyphicon glyphicon-edit"></span>编辑
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-5 col-sm-12">
+                <h4>软件工程教学辅助系统</h4>
+                <p>课程通知、教学资料、作业管理、小组协作与在线答疑的一体化教学空间。</p>
+                <p class="seta-tiny">成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲</p>
+            </div>
+            <div class="col-md-3 col-sm-4">
+                <h4>课外学习</h4>
+                <ul class="list-unstyled">
+                    <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                    <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                </ul>
+            </div>
+            <div class="col-md-4 col-sm-4">
+                <h4>友情链接</h4>
+                <ul class="list-unstyled">
+                    <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                    <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+<!-- ======================= 编辑助教 ======================= -->
+<div class="modal fade" id="modal-container-modify-ta" role="dialog" aria-labelledby="modify-block" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="modify-block">编辑助教</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" role="form">
+                    <div class="form-group">
+                        <label class="col-sm-2 control-label">账号</label>
+                        <div class="col-sm-10">
+                            <p class="form-control-static" id="modal-username-show"></p>
+                        </div>
+                    </div>
+                    <div class="form-group seta-mb-0">
+                        <label class="col-sm-2 control-label" for="modal-password-input">密码</label>
+                        <div class="col-sm-6"><input type="password" class="form-control" id="modal-password-input"></div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="modify_ta_ok_btn()">确定</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 添加助教 ======================= -->
+<div class="modal fade" id="modal-container-add-ta" role="dialog" aria-labelledby="add-ta-label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="add-ta-label">添加助教</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" role="form">
+                    <div class="form-group">
+                        <label class="col-sm-2 control-label" for="add-modal-username-input">账号</label>
+                        <div class="col-sm-6"><input type="text" class="form-control" id="add-modal-username-input"></div>
+                    </div>
+                    <div class="form-group seta-mb-0">
+                        <label class="col-sm-2 control-label" for="add-modal-password-input">密码</label>
+                        <div class="col-sm-6"><input type="password" class="form-control" id="add-modal-password-input"></div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="add_ta_ok_btn()">确定</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 编辑权限 ======================= -->
+<div class="modal fade" id="modal-container-edit-ta-pmt" role="dialog" aria-labelledby="edit-pmt-label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="edit-pmt-label">编辑权限</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" role="form">
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">课程资源</label>
+                        <div class="col-sm-9">
+                            <div class="seta-choice-group">
+                                <label class="seta-choice"><input type="checkbox" id="p_ma_upload-chk"><span class="seta-choice__dot"></span>上传</label>
+                                <label class="seta-choice"><input type="checkbox" id="p_ma_modify-chk"><span class="seta-choice__dot"></span>修改</label>
+                                <label class="seta-choice"><input type="checkbox" id="p_ma_delete-chk"><span class="seta-choice__dot"></span>删除</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">课程通知</label>
+                        <div class="col-sm-9">
+                            <div class="seta-choice-group">
+                                <label class="seta-choice"><input type="checkbox" id="p_nt_deliver-chk"><span class="seta-choice__dot"></span>发布</label>
+                                <label class="seta-choice"><input type="checkbox" id="p_nt_modify-chk"><span class="seta-choice__dot"></span>修改</label>
+                                <label class="seta-choice"><input type="checkbox" id="p_nt_delete-chk"><span class="seta-choice__dot"></span>删除</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-3 control-label">作业</label>
+                        <div class="col-sm-9">
+                            <div class="seta-choice-group">
+                                <label class="seta-choice"><input type="checkbox" id="p_hw_deliver-chk"><span class="seta-choice__dot"></span>发布</label>
+                                <label class="seta-choice"><input type="checkbox" id="p_hw_modify-chk"><span class="seta-choice__dot"></span>修改</label>
+                                <label class="seta-choice"><input type="checkbox" id="p_hw_review-chk"><span class="seta-choice__dot"></span>批改</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group seta-mb-0">
+                        <label class="col-sm-3 control-label">其他</label>
+                        <div class="col-sm-9">
+                            <div class="seta-choice-group">
+                                <label class="seta-choice"><input type="checkbox" id="p_BBS_reply-chk"><span class="seta-choice__dot"></span>论坛回复</label>
+                                <label class="seta-choice"><input type="checkbox" id="p_ta_info-chk"><span class="seta-choice__dot"></span>修改信息</label>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="edit_ta_pmt_ok_btn()" id="edit_ta_pmt_ok_btn">确定</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

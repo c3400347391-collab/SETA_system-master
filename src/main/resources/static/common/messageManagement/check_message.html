@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/common/messageManagement/check_message.html?mid=&type=（私信详情独立窗口）
+  角色：已登录的学生/教师/助教通用；后端不校验身份，只按 URL 里的 mid 取消息。
+  功能：从地址栏取 mid 与 type（receive=收件箱方向 / send=已发送方向）解析参数，
+        调 display_message 显示“何时由谁发给谁”、标题与正文（正文用 .html 注入），
+        底部动态生成“回复 / 转发 / 删除”按钮：
+          回复 → window.open 打开 forward_message.html?action=response（带 mid/name/title/content/tftype/toid）
+          转发 → window.open 打开 forward_message.html?action=forward（带 title/content）
+          删除 → delete_message 成功后 window.close()
+  接口：POST display_message（receive 方向会把该消息 ifread 置 1）
+        POST delete_message
+  跳转：forward_message.html?action=response|forward；删除成功 → window.close()
+        本页无其他导航链接（独立弹窗形态）
+  后端：MessageManagementController#displayMessage / #deleteMessage
+  备注：当前 message_manage.html 的“查看”用页内弹窗，不再打开本页，本页需直接访问；
+        页内 $.ajax 的 erro 拼写错误（应为 error），失败提示不会触发。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>查看私信 · 软件工程教学辅助系统</title>
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+<script>
+        function request(paras) {
+            var url = location.href;
+            var paraString = url.substring(url.indexOf("?")+1,url.length).split("&");
+            var paraObj = {};
+            for (i=0; j=paraString[i]; i++){
+                paraObj[j.substring(0,j.indexOf("=")).toLowerCase()] = j.substring(j.indexOf("=")+1,j.length);
+            }
+            var returnValue = paraObj[paras.toLowerCase()];
+            if(typeof(returnValue)=="undefined"){
+                return "";
+            }
+            else{
+                return returnValue;
+            } }
+
+        function addResponseEvent(content,tftype,id,name,title,mid) {
+            $("#response").on("click",function(){
+                window.open(encodeURI("forward_message.html?action=response&mid="+mid+"&name="+name+"&title="+title+"&content=\""+content+"\"&tftype="+tftype+"&toid="+id));
+            })
+        }
+
+        function addForwardEvent(content,title) {
+            $("#forward").on("click",function(){
+                window.open(encodeURI("forward_message.html?action=forward&title="+title+"&content=\""+content+"\""));
+            })
+        }
+
+        function addDeleteEvent(mid) {
+            $("#delete").on("click",function(){
+                var data={};
+                data.mid=mid;
+                console.log(data);
+                var url="delete_message";
+                $.ajax({
+                    type: 'post',
+                    dataType: "json",
+                    data: JSON.stringify(data),
+                    url: url,
+                    contentType : "application/text",
+                    success: function (data) {
+                        if(data.code==200) {
+                            alert("删除成功！");
+                            window.close();
+                        }
+                        else{
+                            alert("删除失败！");
+                        }
+                    },
+                    erro:function(data){
+                        alert("ajax传输失败！");
+                    }
+                });
+            });
+        }
+
+        $(document).ready(function() {
+            var data={};
+            data.mid=request("mid");
+            data.type=request("type");
+            console.log(data);
+            url="display_message";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if(request("type")=="receive"){
+                        $("#message_info").text("在"+data.date+"时由"+data.name+"发送给您");
+                        $("#title").text("标题:"+data.title);
+                        $("#content").html("正文:<br>"+data.content);
+                        $("#footer").append("<button type=\"button\" class=\"btn btn-default\" id=\"response\">回复</button>" +"&nbsp"+
+                                "<button type=\"button\" class=\"btn btn-default\" id=\"forward\">转发</button>"+"&nbsp"+
+                                "<button type=\"button\" class=\"btn btn-default\" id=\"delete\">删除</a>"
+                        );
+
+                        addResponseEvent(data.content,data.tftype,data.tfid,data.name,data.title,data.mid);
+                        addForwardEvent(data.content,data.title);
+                        addDeleteEvent(data.mid);
+                     }
+                    else{
+                        $("#message_info").text("在"+data.date+"时由您发送给"+data.name);
+                        $("#title").text("标题:"+data.title);
+                        $("#content").html("正文:<br>"+data.content);
+                        $("#footer").append("<button type=\"button\" class=\"btn btn-default\" id=\"response\">回复</button>" +"&nbsp"+
+                                "<button type=\"button\" class=\"btn btn-default\" id=\"forward\">转发</button>"+"&nbsp"+
+                                "<button type=\"button\" class=\"btn btn-default\" id=\"delete\">删除</a>"
+                        );
+
+                        addResponseEvent(data.content,data.tftype,data.tfid,data.name,data.title,data.mid);
+                        addForwardEvent(data.content,data.title);
+                        addDeleteEvent(data.mid);
+                    }
+                },
+                erro: function (data) {
+                    alert("ajax传输失败！");
+                }
+
+            });
+        });
+    </script>
+</head>
+<body>
+<main class="seta-main">
+    <div class="container">
+        <div class="seta-form-card">
+            <span class="seta-chip seta-chip--primary">
+                <span class="glyphicon glyphicon-envelope" aria-hidden="true"></span>私信详情
+            </span>
+
+            <p class="seta-tiny seta-muted seta-mt" id="message_info"></p>
+
+            <h1 class="seta-form-card__title" id="title"></h1>
+
+            <div class="seta-divider"></div>
+
+            <div class="alert alert-info" id="content"></div>
+
+            <div class="seta-flex seta-flex--end seta-mt" id="footer"></div>
+        </div>
+    </div>
+</main>
+</body>
+</html>

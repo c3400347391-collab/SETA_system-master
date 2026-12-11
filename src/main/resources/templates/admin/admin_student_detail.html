@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/admin/admin_student_detail?id1=sid（学生已选课程明细，模板 admin/admin_student_detail.html）
+  角色：管理员；AdminPageUtil.logged 校验，未登录 302 → /admin/index
+  功能：列出该学生的选课记录（课程名称/教师姓名/上课时间/上课地点/教室容量），逐条删除即退选该班级；
+        无记录时显示空状态卡片。
+  接口：GET /admin/admin_student_detail?id1=sid                 页面数据（attend+class+course+teacher）
+        GET /admin/admin_student_class_delete?id1=sid&id2=clid   行内“删除”退选
+  跳转：退选后由后端 alert('删除成功') 跳回 admin_student_detail?id1=sid；
+        “返回学生管理” → admin_student；面包屑 → admin_main / admin_student
+  后端：AdminStudentController#detail/#classDelete
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <!-- 管理端导航窄屏折叠规则（由片段统一提供） -->
+    <th:block th:replace="admin/fragments :: navbarStyle"></th:block>
+    <title>已选课程 · 软件工程教学辅助系统</title>
+</head>
+
+<body th:with="setaActive='student'">
+    <nav th:replace="admin/fragments :: navbar"></nav>
+
+    <main class="seta-main">
+        <div class="container">
+            <ul class="breadcrumb">
+                <li><a href="admin_main">管理后台</a></li>
+                <li><a href="admin_student">学生管理</a></li>
+                <li class="active">已选课程</li>
+            </ul>
+
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Enrollment</span>
+                    <h2 class="seta-section__title">已选课程</h2>
+                    <p class="seta-section__desc">该学生当前的选课记录，可删除某条记录以退选对应班级。</p>
+                </div>
+            </div>
+
+            <!-- 工具条 -->
+            <div class="seta-card">
+                <div class="seta-card__body seta-flex seta-flex--between">
+                    <div class="seta-flex">
+                        <span class="seta-chip seta-chip--primary" th:text="|共 ${#lists.size(courses)} 条选课记录|">共 0 条选课记录</span>
+                    </div>
+                    <div class="seta-flex">
+                        <a class="btn btn-default" href="admin_student">
+                            <span class="glyphicon glyphicon-chevron-left" aria-hidden="true"></span>返回学生管理
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 选课记录：卡片与表格都随数据为空而隐藏 -->
+            <div class="seta-table-card" th:if="${not #lists.isEmpty(courses)}">
+                <div class="table-responsive">
+                    <table class="table table-hover" th:if="${not #lists.isEmpty(courses)}">
+                        <thead>
+                            <tr>
+                                <th>编号</th>
+                                <th>课程名称</th>
+                                <th>教师姓名</th>
+                                <th>上课时间</th>
+                                <th>上课地点</th>
+                                <th>教室容量</th>
+                                <th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr th:each="co, st : ${courses}">
+                                <td th:text="${st.count}">1</td>
+                                <td th:text="${co['coname']}"></td>
+                                <td th:text="${co['name']}"></td>
+                                <td th:text="${co['cltime']}"></td>
+                                <td th:text="${co['place']}"></td>
+                                <td th:text="${co['student_num']}"></td>
+                                <td>
+                                    <a class="seta-act seta-act--danger" th:href="'admin_student_class_delete?id1=' + ${co['sid']} + '&id2=' + ${co['clid']}">
+                                        <span class="glyphicon glyphicon-trash" aria-hidden="true"></span>删除
+                                    </a>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="seta-empty" th:if="${#lists.isEmpty(courses)}">
+                <div class="seta-empty__icon"><span class="glyphicon glyphicon-inbox" aria-hidden="true"></span></div>
+                <div class="seta-empty__title">暂无选课记录</div>
+                <p class="seta-mb-0">该学生当前没有选课记录。</p>
+            </div>
+        </div>
+    </main>
+
+    <div th:replace="admin/fragments :: footer"></div>
+
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

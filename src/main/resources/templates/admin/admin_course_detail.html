@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<!-- 课程详情 admin/admin_course_detail（查看班级 + 查看课程详情 + 添加班级表单） -->
+<!--
+  ==========================================================================
+  页面：/admin/admin_course_detail?id1=coid（课程详情，模板 templates/admin/admin_course_detail.html）
+  角色：管理员（未登录 302 回 /admin/index）
+  功能：三区块 —— ①「开课班级」表格（编号/课程名称/教师姓名/上课时间/上课地点/教室容量/操作，
+        model 键 classes）②「课程信息」dl（教材/英文名称/预修要求/教学计划/课程背景/课程评价/作业信息，
+        model 键 detail，无记录时为 null）③「添加班级」表单（name/cltime/place/student_num）。无 AJAX。
+  接口：GET  /admin/admin_course_detail?id1=&id2=          本页
+        POST /admin/admin_course_class_insert               添加班级
+        GET  /admin/admin_course_class_delete?id1=&id2=     班级行「删除」
+        GET  /admin/admin_course_student_insert?id1=&id2=   班级行「导入选课名单」
+        GET  /admin/admin_course_modify?id1=                底部「修改课程」
+  跳转：添加班级成功 → alert('添加课程成功') 回 admin_course_detail?id1=coid
+        删除班级成功 → alert('删除成功') 回本页；失败均 alert('Error!') 回本页
+        「返回课程列表」admin_course；「修改课程」admin_course_modify?id1=coid
+  后端：AdminCourseController#courseDetail / #classInsert / #classDelete / #studentInsertPage / #courseModify
+  数据表：class natural join course join teacher（班级列表）、course（课程信息）、class（增删）
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <!-- 管理端导航窄屏折叠规则（由片段统一提供） -->
+    <th:block th:replace="admin/fragments :: navbarStyle"></th:block>
+    <title>课程详情 · 软件工程教学辅助系统</title>
+</head>
+
+<body th:with="setaActive='course'">
+    <nav th:replace="admin/fragments :: navbar"></nav>
+
+    <main class="seta-main">
+        <div class="container">
+            <ul class="breadcrumb">
+                <li><a href="admin_main">管理后台</a></li>
+                <li><a href="admin_course">课程管理</a></li>
+                <li class="active">课程详情</li>
+            </ul>
+
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Course Detail</span>
+                    <h2 class="seta-section__title">课程详情</h2>
+                    <p class="seta-section__desc">管理该课程下的开课班级，并导入各班级的选课名单。</p>
+                </div>
+            </div>
+
+            <!-- 开课班级 -->
+            <div class="seta-card seta-card--flush">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-list" aria-hidden="true"></span>开课班级</h3>
+                    <span class="seta-chip seta-chip--primary" th:text="|共 ${#lists.size(classes)} 个班级|">共 0 个班级</span>
+                </div>
+                <div class="seta-card__body">
+                    <div class="table-responsive">
+                        <table class="table table-hover" th:if="${not #lists.isEmpty(classes)}">
+                            <thead>
+                                <tr>
+                                    <th>编号</th>
+                                    <th>课程名称</th>
+                                    <th>教师姓名</th>
+                                    <th>上课时间</th>
+                                    <th>上课地点</th>
+                                    <th>教室容量</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="cl, st : ${classes}">
+                                    <td th:text="${st.count}">1</td>
+                                    <td th:text="${cl['coname']}"></td>
+                                    <td th:text="${cl['name']}"></td>
+                                    <td th:text="${cl['cltime']}"></td>
+                                    <td th:text="${cl['place']}"></td>
+                                    <td th:text="${cl['student_num']}"></td>
+                                    <td>
+                                        <a class="seta-act" th:href="'admin_course_student_insert?id1=' + ${coid} + '&id2=' + ${cl['clid']}">
+                                            <span class="glyphicon glyphicon-upload" aria-hidden="true"></span>导入选课名单
+                                        </a>
+                                        <a class="seta-act seta-act--danger" th:href="'admin_course_class_delete?id1=' + ${coid} + '&id2=' + ${cl['clid']}">
+                                            <span class="glyphicon glyphicon-trash" aria-hidden="true"></span>删除
+                                        </a>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 课程信息 -->
+            <div class="seta-card">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-book" aria-hidden="true"></span>课程信息</h3>
+                </div>
+                <div class="seta-card__body">
+                    <dl class="dl-horizontal seta-mb-0" th:if="${detail != null}">
+                        <dt>教材</dt><dd th:text="${detail['textbook']}"></dd>
+                        <dt>英文名称</dt><dd th:text="${detail['coname_en']}"></dd>
+                        <dt>预修要求</dt><dd th:text="${detail['pre_learning']}"></dd>
+                        <dt>教学计划</dt><dd th:text="${detail['plan']}"></dd>
+                        <dt>课程背景</dt><dd th:text="${detail['background']}"></dd>
+                        <dt>课程评价</dt><dd th:text="${detail['assessment']}"></dd>
+                        <dt>作业信息</dt><dd th:text="${detail['project_info']}"></dd>
+                    </dl>
+                </div>
+                <div class="seta-card__foot">
+                    <a class="btn btn-default" href="admin_course">返回课程列表</a>
+                    <a class="btn btn-primary" th:href="'admin_course_modify?id1=' + ${coid}">
+                        <span class="glyphicon glyphicon-edit" aria-hidden="true"></span>修改课程
+                    </a>
+                </div>
+            </div>
+
+            <!-- 添加班级 -->
+            <div class="seta-card">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-plus" aria-hidden="true"></span>添加班级</h3>
+                </div>
+                <form method="post" action="admin_course_class_insert" role="form">
+                    <div class="seta-card__body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group">
+                                    <label for="name">教师姓名</label>
+                                    <input type="text" class="form-control" id="name" name="name">
+                                </div>
+                                <div class="form-group">
+                                    <label for="cltime">上课时间</label>
+                                    <input type="text" class="form-control" id="cltime" name="cltime">
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-group">
+                                    <label for="place">上课地点</label>
+                                    <input type="text" class="form-control" id="place" name="place">
+                                </div>
+                                <div class="form-group">
+                                    <label for="student_num">教室容量</label>
+                                    <input type="text" class="form-control" id="student_num" name="student_num">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="seta-card__foot">
+                        <a class="btn btn-default" href="admin_course">返回课程列表</a>
+                        <button type="submit" class="btn btn-primary">
+                            <span class="glyphicon glyphicon-ok" aria-hidden="true"></span>提交
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </main>
+
+    <div th:replace="admin/fragments :: footer"></div>
+
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

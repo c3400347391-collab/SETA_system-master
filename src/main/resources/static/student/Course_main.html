@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/student/Course_main.html?tid=&coid=&clid=（学生端课程主页，由 Course_list.html 课程卡片进入）
+  功能：展示该教学班的课程/班级信息、课程通知、我的小组与可加入小组、作业列表、课程资料目录；
+        支持建组/加入/退出小组、按目录逐级浏览资料、下载与预览资料。
+  接口：GET  /student/Class_detail            课程+班级信息（show_info → #course）
+        GET  /student/Course_Notice_list     课程公告（show_notice → #notice_div，重要通知置顶）
+        GET  /student/Group_showMyGroup      我的小组+组员（show_mygroup → #group_div）
+        GET  /student/Group_list             本班全部小组（show_grouplist，供加入）
+        POST /student/Group_create           创建小组（create_group，「创建小组」弹窗确认）
+        POST /student/Group_join             加入小组（join_group，小组卡片按钮）
+        POST /student/Group_dropout          退出/解散小组（drop_group，本组卡片按钮）
+        GET  /student/Course_Homework_list   作业列表（show_homework → #homework_div）
+        GET  /student/Course_Material_list   资料目录（get_show_material_folder → #material_list）
+        GET  /student/reminder/list          24h 截止提醒（/js/seta-ui.js 全局调用）
+  跳转：「查看教师信息」→ 新窗口 Course_TeacherInfo_detail.html?tid=
+        「进入作业」→ 新窗口 Course_Homework_detail.html?clid=&hid=&type=（type: 0=F/1=O/2=G）
+        资料下载 → 新窗口 ../course/material/student_download?mid=（非本模块端点）
+        资料预览 → 新窗口 ../course/material/student_preview?mid=（非本模块端点）
+  后端：StudentController、GroupController、HomeworkController、HomeworkRemindController#studentReminders
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <title>课程主页 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="SETA 学生课程主页：课程信息、课程通知、课程小组、课程作业与教学资料。" />
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+    <script>
+        function getQueryString(name) {
+            var reg = new RegExp("(^|&)" + name + "=([^&]*)(&|$)", "i");
+            var r = window.location.search.substr(1).match(reg);
+            if (r != null) return unescape(r[2]); return null;
+        }
+        var coid = getQueryString('coid');
+        var tid = getQueryString('tid');
+        var clid = getQueryString('clid');
+    </script>
+
+    <script>
+        /* 动态内容在 seta-ui 初始化之后插入，直接取主题图标库渲染内联 SVG */
+        function svgIcon(name) {
+            return (window.SETA && window.SETA.icon) ? window.SETA.icon(name) : "";
+        }
+        $(document).ready(function() {
+            show_info();
+            show_notice();
+            gname = null;
+            show_mygroup();
+            show_homework();
+            sort_by_object = {'TYPE': true, 'NAME': true, 'SIZE': true, 'TIME': true, 'DOWN': true};
+            curr_dir = "root";
+            get_show_material_folder();
+            //sort_by('TYPE');
+        });
+
+        function show_info() {
+            $.ajax({
+                url:'Class_detail',
+                type:'GET', //GET
+                async:true,    //或false,是否异步
+                data:{
+                    clid:clid
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    if(data == "fail_no_course" || data == "fail_no_connection" || data == "fail_select_error" || data == "fail_error_result" || data == "fail_no_user")
+                        alert("没有登陆的学生!");
+                    else {
+                        var course_info = eval('(' + data + ')');
+                        $("#course #course_name").text(course_info.coname);
+                        $("#course #course_college").text(course_info.college);
+                        $("#course #course_cotype").text(course_info.cotype);
+                        addInfo("", " ");
+                        addInfo("课程名称", course_info.college+"-"+course_info.coname+"("+course_info.coname_en+", "+course_info.cocode+"-"+course_info.semster+")");
+                        addInfo("课程时间", course_info.cltime);
+                        addInfo("课程地点", course_info.place);
+                        addInfo("先导课程", course_info.pre_learning);
+                        addInfo("课程背景", course_info.background);
+                        addInfo("教学计划", course_info.plan);
+                        addInfo("项目介绍", course_info.project_info);
+                        addInfo("教材课本", course_info.textbook);
+                        addInfo("其他", "周学时 "+course_info.week_learn_time+"("+course_info.weight+")， 学分 "+course_info.credit);
+                        $("#current_course").text(course_info.coname);
+                        var html = "<dd class='seta-flex seta-mt'>";
+                        html += "<button type='button' class='btn btn-default' onclick='jump_teacherInfo()'>" + svgIcon('user') + "查看教师信息</button>";
+                        html += "</dd>";
+                        $("#course #info_div").append(html);
+                    }
+                },
+                error:function(xhr,textStatus){
+                    alert("Error!");
+                },
+                complete:function(){
+                }
+            })
+        }
+        function addInfo(title, content) {
+            if (content == null || content == "")
+                content = "暂无数据";
+            html = '<dt>' + title + '</dt><dd>' + content + '</dd>';
+            $("#course #info_div").append(html);
+        }
+        function jump_teacherInfo() {
+            window.open("Course_TeacherInfo_detail.html?tid=" + tid);
+        }
+
+        function show_notice() {
+            $.ajax({
+                url: 'Course_Notice_list',
+                type: 'GET', //GET
+                async: true,    //或false,是否异步
+                data: {
+                    coid: coid,
+                    tid: tid
+                },
+                timeout: 5000,    //超时时间
+                dataType: 'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend: function (xhr) {
+                },
+                success: function (data, textStatus, jqXHR) {
+                    //if (data == "fail_no_connection" || data == "fail_select_error")
+                    //    alert("没有登陆的学生!");
+                    if (data != "fail_no_notice" && data != "fail_no_user") {
+                        var noticeBlock = createNoticeBlock(data);
+                        document.getElementById("notice_div").innerHTML = noticeBlock;
+                    }
+                },
+                error: function (xhr, textStatus) {
+                    alert("发生未知错误!");
+                },
+                complete: function () {
+                }
+            })
+        }
+        function createNoticeBlock(data) {
+            var obj = eval(data);
+            var noticeBlock = "";
+            for(var i = 0; i < obj.length; i++) {
+                noticeBlock = noticeBlock + singleNoticeString(obj[i].anid, obj[i].title, obj[i].adate, obj[i].type, obj[i].content);
+            }
+            return noticeBlock;
+        }
+        function singleNoticeString(anid, title, adate, type, content) {
+            var string = "", chipClass, chipText;
+            if (type == "e") {
+                chipClass = "seta-chip seta-chip--danger";
+                chipText = "重要";
+            }
+            else {
+                chipClass = "seta-chip";
+                chipText = "通知";
+            }
+            string = string +
+                    "<article class='seta-card seta-card--hover textherf' data-toggle='modal' href='#modal-container-modify-notice'>" +
+                    "  <div class='seta-card__body'>" +
+                    "    <div class='seta-flex seta-flex--between seta-mb'>" +
+                    "      <span class='" + chipClass + "'>" + chipText + "</span>" +
+                    "      <span class='seta-muted seta-tiny'>" + adate + "</span>" +
+                    "    </div>" +
+                    "    <h3 class='seta-mt-0'>" + title + "</h3>" +
+                    "    <p class='seta-mb-0'>" + content + "</p>" +
+                    "  </div>" +
+                    "</article>";
+            return string;
+        }
+
+        function show_mygroup() {
+            $.ajax({
+                url:'Group_showMyGroup',
+                type:'GET', //GET
+                async:true,    //或false,是否异步
+                data:{
+                    clid: clid
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    inGroup=false;
+                    $("#group_div").empty();
+                    if(data == "fail_no_user"){
+                    }
+                    else if(data == "fail_no_group"){
+                        var string = "<div class='seta-card'>" +
+                                "  <div class='seta-card__body seta-flex seta-flex--between'>" +
+                                "    <div>" +
+                                "      <strong class='seta-ink'>还没有加入小组</strong>" +
+                                "      <div class='seta-muted seta-tiny'>创建小组或加入下方已有小组，与队友一起完成课程作业。</div>" +
+                                "    </div>" +
+                                "    <a class='btn btn-primary' id='create_group' href='#modal-container-689251' data-toggle='modal' role='button'>" + svgIcon('plus') + "创建小组</a>" +
+                                "  </div>" +
+                                "</div>";
+                        $("#group_div").append(string);
+                    }
+                    //else if(data == "fail_no_connection" || data == "fail_select_error" || data == "fail_no_student")
+                    //    alert("No connection!");
+                    else {
+                        inGroup=true;
+                        var myGroupBlock = createMyGroupBlock(data);
+                        $("#group_div").append(myGroupBlock);
+                    }
+                    show_grouplist();
+                },
+                error:function(xhr,textStatus){
+                    alert("Error!");
+                },
+                complete:function(){
+                }
+            })
+        }
+        function createMyGroupBlock(data){
+            var group = eval('(' + data.split("&&&")[0] + ')');
+            var obj = eval('(' + data.split("&&&")[1] + ')');
+            var groupBlock = "";
+            gid = group.gid;
+            gname = group.gname;
+            groupBlock = groupBlock +
+                    "<div class='seta-card'>" +
+                    "  <div class='seta-card__head'>" +
+                    "    <h3 class='seta-card__title'>" + svgIcon('user') + "我的小组： " + group.gname + "</h3>" +
+                    "  </div>" +
+                    "  <div class='seta-card__body'>" +
+                    "    <div class='table-responsive'>" +
+                    "      <table class='table table-striped'>" +
+                    "        <thead><tr><th>组员类型</th><th>组员姓名</th><th>组员学号</th><th>手机</th><th>电子邮箱</th><th>学院</th><th>专业</th></tr></thead>" +
+                    "        <tbody>";
+            for(var i = 0; i < obj.length; i++){
+                groupBlock = groupBlock + singleGroupMemberString(obj[i].type, obj[i].name, obj[i].username, obj[i].phone, obj[i].email, obj[i].college, obj[i].major);
+            }
+            groupBlock = groupBlock +
+                    "        </tbody>" +
+                    "      </table>" +
+                    "    </div>" +
+                    "  </div>" +
+                    "  <div class='seta-card__foot'>" +
+                    "    <button type='button' class='seta-act seta-act--danger' onclick='drop_group()'>" + svgIcon('remove') + "退出小组</button>" +
+                    "  </div>" +
+                    "</div>";
+            return groupBlock;
+        }
+        function drop_group(){
+            $.ajax({
+                url: 'Group_dropout',
+                type:'POST', //GET
+                async:true,    //或false,是否异步
+                data:{
+                    gid: gid,
+                    clid: clid
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    if(data == "success") {
+                        alert("退出小组成功！");
+                        gname = null;
+                        show_mygroup();
+                    }
+                    else alert("退出小组失败！");
+                },
+                error:function(xhr,textStatus){
+                    alert("退出小组失败!");
+                },
+                complete:function(){
+                }
+            })
+        }
+        function singleGroupMemberString(type, name, username, phone, email, college, major){
+            var string = "", typeString;
+            if(type == "leader"){
+                typeString = "组长";
+            }
+            else typeString = "组员";
+
+            string = string +
+                    "<tr>" +
+                    "<td>" + typeString + "</td>" +
+                    "<td>" + name + "</td>" +
+                    "<td>" + username + "</td>" +
+                    "<td>" + phone + "</td>" +
+                    "<td>" + email + "</td>" +
+                    "<td>" + college + "</td>" +
+                    "<td>" + major + "</td>" +
+                    "</tr> ";
+            return string;
+        }
+        function create_group() {
+            var gname = document.getElementById("groupNameInput").value;
+            $.ajax({
+                url: 'Group_create',
+                type:'POST', //GET
+                async:true,    //或false,是否异步
+                data:{
+                    clid: clid,
+                    gname: gname
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    //alert(data);
+                    if(data == "success") {
+                        alert("创建小组成功！");
+                        gname = null;
+                        show_mygroup();
+                        $("#modal-container-689251").modal("hide");
+                    }
+                    else alert("创建小组失败！");
+                },
+                error:function(xhr,textStatus){
+                    alert("创建小组失败!");
+                },
+                complete:function(){
+                }
+            })
+        }
+        function show_grouplist() {
+            $(document).ready(function(){
+                $.ajax({
+                    url:'Group_list',
+                    type:'GET', //GET
+                    async:true,    //或false,是否异步
+                    data:{
+                        clid: clid
+                    },
+                    timeout:5000,    //超时时间
+                    dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                    beforeSend:function(xhr){
+                    },
+                    success:function(data,textStatus,jqXHR) {
+                        //alert(data);
+                        //if(data == "fail_no_course" || data == "fail_no_connection" || data == "fail_select_error")
+                        //    alert("No connection!");
+                        if(data != "fail_no_user"){
+                            var groupListBlock = createGroupListBlock(data);
+                            $("#group_div").append(groupListBlock);
+                            if(inGroup == true){
+                                var buttonList = document.getElementsByName("join_group");
+                                for(var i = 0; i < buttonList.length; i++)
+                                    buttonList[i].disabled = true;
+                            }
+                        }
+                    },
+                    error:function(xhr,textStatus) {
+                        alert("Error!");
+                    },
+                    complete:function(){
+                    }
+                })
+            });
+        }
+        function createGroupListBlock(data){
+            var obj = eval(data);
+            var courseBlock = "";
+            for(var i = 0; i < obj.length; i++){
+                if(obj[i].gname == gname)
+                    continue;
+                courseBlock = courseBlock + singleGroupListString(obj[i].gid, obj[i].gname, obj[i].leader_username, obj[i].leader_name, obj[i].count);
+            }
+            return courseBlock;
+        }
+        function singleGroupListString(gid, gname, leader_username, leader_name, count){
+            var string = "";
+            string = string +
+                    "<div class='seta-card'>" +
+                    "  <div class='seta-card__head'>" +
+                    "    <h3 class='seta-card__title'>" + gname + "</h3>" +
+                    "    <span class='seta-chip'>" + count + " 人</span>" +
+                    "  </div>" +
+                    "  <div class='seta-card__body'>" +
+                    "    <dl class='dl-horizontal seta-mb-0'>" +
+                    "      <dt>组长学号</dt><dd>" + leader_username + "</dd>" +
+                    "      <dt>组长姓名</dt><dd>" + leader_name + "</dd>" +
+                    "      <dt>组员人数</dt><dd>" + count + "</dd>" +
+                    "    </dl>" +
+                    "  </div>" +
+                    "  <div class='seta-card__foot'>" +
+                    "    <button class='btn btn-primary btn-sm' name='join_group' type='button' onclick='join_group(" + gid + ")'>加入小组</button>" +
+                    "  </div>" +
+                    "</div>";
+            return string;
+        }
+        function join_group(gid){
+            $.ajax({
+                url: 'Group_join',
+                type:'POST', //GET
+                async:true,    //或false,是否异步
+                data:{
+                    gid: gid,
+                    clid: clid
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    if(data == "success") {
+                        alert("加入小组成功！");
+                        gname = null;
+                        show_mygroup();
+                    }
+                    else alert("加入小组失败！");
+                },
+                error:function(xhr,textStatus){
+                    alert("加入小组失败!");
+                },
+                complete:function(){
+                }
+            })
+        }
+
+        function show_homework() {
+            $.ajax({
+                url:'Course_Homework_list',
+                type:'GET', //GET
+                async:true,    //或false,是否异步
+                data:{
+                    clid:clid
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    //if(data == "fail_no_homework")
+                    //    alert("No homework!");
+                    //else if(data == "fail_no_connection" || data == "fail_select_error")
+                    //    alert("No connection!");
+                    if(data != "fail_no_homework" && data != "fail_no_user"){
+                        var hwBlock = createHmBlock(data);
+                        document.getElementById("homework_div").innerHTML = hwBlock;
+                    }
+                },
+                error:function(xhr,textStatus){
+                    alert("Error!");
+                },
+                complete:function(){
+                }
+            })
+        }
+        function createHmBlock(data){
+            var obj = eval(data);
+            var hwBlock = "";
+            for(var i = 0; i < obj.length; i++){
+                hwBlock = hwBlock + singleHomeworkString(obj[i]);
+            }
+            return hwBlock;
+        }
+        function fmtTime(v) {
+        // 把 ISO 的 "2026-12-31T23:59:59" 显示成 "2026-12-31 23:59"
+        if (v === null || v === undefined || v === "") return "";
+        return String(v).replace("T", " ").replace(/:\d{2}(?:\.\d+)?$/, "");
+      }
+
+      function deadlineBadge(endT) {
+        // 依据截止时间计算「剩 X 天 / 已过期」，纯前端渲染，不影响接口
+        if (!endT) return "";
+        // 接口返回的时间可能是 ISO 格式（2026-12-31T23:59:59）或普通格式（2026-12-31 23:59:59）
+        var s = String(endT).replace(/-/g, "/").replace("T", " ").replace(/\.\d+$/, "");
+        var t = new Date(s).getTime();
+        if (isNaN(t)) return "";
+        var diff = t - new Date().getTime();
+        if (diff <= 0) return " <span class='seta-chip seta-chip--danger'>已过期</span>";
+        var day = Math.ceil(diff / 86400000);
+        if (day <= 2) return " <span class='seta-chip seta-chip--danger'>剩 " + day + " 天</span>";
+        if (day <= 7) return " <span class='seta-chip seta-chip--warning'>剩 " + day + " 天</span>";
+        return " <span class='seta-chip seta-chip--success'>剩 " + day + " 天</span>";
+      }
+
+      function singleHomeworkString(hw){
+            var typeString, resultString, chipClass;
+            if(hw.type == 'F'){
+                typeString = "个人离线作业";
+            }
+            else if(hw.type == 'O'){
+                typeString = "个人在线作业";
+            }
+            else if(hw.type == 'G'){
+                typeString = "小组作业";
+            }
+            else typeString = "其他";
+
+            if(hw.result == null) {
+                resultString = "未完成";
+                chipClass = "seta-chip seta-chip--primary";
+            }
+            else if(0 == hw.result.ifcorrected){
+                resultString = "未批改";
+                chipClass = "seta-chip";
+            }
+            else {
+                resultString = "已批改";
+                chipClass = "seta-chip seta-chip--success";
+            }
+
+            var string = "<div class='seta-card'>" +
+                    "  <div class='seta-card__head'>" +
+                    "    <h3 class='seta-card__title'>" + svgIcon('clipboard') + hw.name + "</h3>" +
+                    "    <span class='" + chipClass + "'>" + resultString + "</span>" +
+                    "  </div>" +
+                    "  <div class='seta-card__body'>" +
+                    "    <div class='row'>" +
+                    "      <div class='col-md-7 col-sm-7'>" +
+                    "        <p class='seta-mb-0'><span class='seta-muted'>起始时间：</span>" + fmtTime(hw.begin_t) + "</p>" +
+                    "        <p class='seta-mb-0'><span class='seta-muted'>截止时间：</span>" + fmtTime(hw.end_t) + deadlineBadge(hw.end_t) + "</p>" +
+                    "        <p class='seta-mb-0'><span class='seta-muted'>终止时间：</span>" + fmtTime(hw.hard_ddl) + "</p>" +
+                    "      </div>" +
+                    "      <div class='col-md-5 col-sm-5'>" +
+                    "        <p class='seta-mb-0'><span class='seta-muted'>作业类型：</span>" + typeString + "</p>" +
+                    "        <p class='seta-mb-0'><span class='seta-muted'>作业比重：</span>卷面分值 <b>" + hw.score_face + "</b>，占总评分 <b>" + parseInt(hw.score_weight*100) + "</b> 分</p>" +
+                    "      </div>" +
+                    "    </div>" +
+                    "  </div>";
+
+            var type_int;
+            if(hw.type == 'F')
+                type_int = 0;
+            else if(hw.type == 'O')
+                type_int = 1;
+            else type_int = 2;
+            string = string +
+                    "  <div class='seta-card__foot'>" +
+                    "    <button type='button' class='btn btn-default btn-sm' onclick='jump_hw(" + hw.hid + "," + type_int + ")'>" + svgIcon('edit') + "进入作业</button>" +
+                    "  </div>" +
+                    "</div>";
+            return string;
+        }
+        function jump_hw(hid, type_int){
+            window.open("Course_Homework_detail.html?clid=" + clid + "&hid=" + hid + "&type=" + type_int);
+        }
+
+        function get_show_material_folder() {
+            $.ajax({
+                url:'Course_Material_list',
+                type:'GET', //GET
+                async:true,    //或false,是否异步
+                data:{
+                    tid: tid,
+                    coid: coid,
+                    dir: curr_dir
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    //if(data == "fail_no_connection" || data == "fail_select_error")
+                    //    alert("No connection!");
+                    if(data != "fail_no_material" && data != "fail_no_user") {
+                        mid_path = eval('(' + data.split("&&&")[0] + ')');
+                        refresh_mid_path();
+                        if(data.split("&&&")[1] == "fail_no_material"){
+                            materials = null;
+                            $("#material_list").empty();
+                        }
+                        else {
+                            materials = eval('(' + data.split("&&&")[1] + ')');
+                            sort_by('TYPE');
+                        }
+                        //var materialBlock = createMaterialBlock(data);
+                        //document.getElementById("materialList").innerHTML=materialBlock;
+                    }
+                },
+                error:function(xhr,textStatus){
+                    alert("Error!");
+                },
+                complete:function(){
+                }
+            });
+        }
+        function sort_by(str) {
+            if (str == 'TYPE') {
+                if (sort_by_object[str] == true) {
+                    materials.sort(function (a, b) {
+                        if (a.type == 'FOLDER') return true;
+                        if (b.type == 'FOLDER') return false;
+                        return a.type < b.type;
+                    });
+                } else {
+                    materials.sort(function (a, b) {
+                        if (a.type == 'FOLDER') return false;
+                        if (b.type == 'FOLDER') return true;
+                        return a.type > b.type;
+                    });
+                }
+            } else if (str == 'NAME') {
+                if (sort_by_object[str] == true) {
+                    materials.sort(function (a, b) {
+                        return a.name < b.name;
+                    });
+                } else {
+                    materials.sort(function (a, b) {
+                        return a.name > b.name;
+                    });
+                }
+            } else if (str == 'SIZE') {
+                if (sort_by_object[str] == true) {
+                    materials.sort(function (a, b) {
+                        if (a.type == 'FOLDER') return true;
+                        if (b.type == 'FOLDER') return false;
+                        return a.size < b.size;
+                    });
+                } else {
+                    materials.sort(function (a, b) {
+                        if (a.type == 'FOLDER') return false;
+                        if (b.type == 'FOLDER') return true;
+                        return a.size > b.size;
+                    });
+                }
+            } else if (str == 'TIME') {
+                if (sort_by_object[str] == true) {
+                    materials.sort(function (a, b) {
+                        return a.upload_time < b.upload_time;
+                    });
+                } else {
+                    materials.sort(function (a, b) {
+                        return a.upload_time > b.upload_time;
+                    });
+                }
+            } else {
+                if (sort_by_object[str] == true) {
+                    materials.sort(function (a, b) {
+                        return a.download < b.download;
+                    });
+                } else {
+                    materials.sort(function (a, b) {
+                        return a.download > b.download;
+                    });
+                }
+            }
+            sort_by_object[str] = !sort_by_object[str];
+            show_materials();
+        }
+        function show_materials() {
+            $("#material_list").empty();
+            for (var i = 0; i < materials.length; i++)
+                addMaterial(materials[i]);
+            if (materials.length == 0)
+                $("#material_list").append("<tr><td colspan='7' class='seta-empty-cell'>当前目录没有教学资源</td></tr>");
+        }
+        function refresh_mid_path() {
+            var html;
+            $("#mid_path").empty();
+            for (var i = mid_path.length - 1; i >= 0; i--) {
+                html = "<li><a class='textherf' onclick='select_material("+ mid_path[i].mid +",1)'>"+mid_path[i].name+"</a></li>";
+                $("#mid_path").append(html);
+            }
+        }
+        function addMaterial(m) {
+            var html;
+            if (m.type == "FOLDER" || m.type == "ROOT")
+                html = "<tr id='material_list_id_"+m.mid+"' class='warning'>";
+            else
+                html = "<tr id='material_list_id_"+m.mid+"'>";
+
+            if (m.type == "AUDIO")
+                html += '  <td>' + svgIcon('music') + ' 音频</td>';
+            else if (m.type == "VIDEO")
+                html += '  <td>' + svgIcon('film') + ' 视频</td>';
+            else if (m.type == "FOLDER" || m.type == "ROOT")
+                html += '  <td>' + svgIcon('folder-open') + ' 目录</td>';
+            else if (m.type == "DOCUMENT")
+                html += '  <td>' + svgIcon('file') + ' 文档</td>';
+            else if (m.type == "PICTURE")
+                html += '  <td>' + svgIcon('picture') + ' 图片</td>';
+            else if (m.type == "RAR")
+                html += '  <td>' + svgIcon('th-large') + ' 压缩</td>';
+            else if (m.type == "EXE")
+                html += '  <td>' + svgIcon('play') + ' 程序</td>';
+            else
+                html += '  <td>' + svgIcon('globe') + ' 其他</td>';
+
+            html += "  <td class='name textherf' onclick='select_material("+m.mid+", 0)'>" + m.name + "</td>";
+            if (m.size == 0)
+                html += "  <td></td>";
+            else
+            if (m.size < 1024)
+                html += "  <td>" + m.size + "B</td>";
+            else if (m.size < 1024 * 1024)
+                html += "  <td>" + parseInt(m.size/1024) + "K</td>";
+            else
+                html += "  <td>" + parseInt(m.size/1024/1024) + "M</td>";
+            html += "  <td>" + m.uploadtime + "</td>";
+            if (m.type == "FOLDER" || m.type == "ROOT")
+                html += "  <td></td>";
+            else
+                html += "  <td>" + m.download + "</td>";
+
+            if(m.type == "FOLDER")
+                html += "  <td></td>";
+            else if(m.type == "AUDIO" || m.type == "VIDEO")
+                html += "  <td class='textherf' onclick='material_preview("+m.mid+")'><span class='seta-act'>预览</span></td>";
+            else if(m.type == "DOCUMENT"){
+                if(m.name.indexOf(".pdf") != -1)
+                    html += "  <td class='textherf' onclick='material_preview("+m.mid+")'><span class='seta-act'>预览</span></td>";
+                else html += "  <td class='seta-muted'>不支持预览</td>";
+            }
+            else html += "  <td class='seta-muted'>不支持预览</td>";
+            if(m.type != "FOLDER")
+                html += "  <td class='textherf' onclick='download_material("+m.mid+",0)'><span class='seta-act'>下载</span></td>";
+            else html += "  <td></td>";
+            html += "</tr>";
+            $("#material_list").append(html);
+        }
+        function download_material(mid){
+            window.open("../course/material/student_download?mid="+mid);
+            get_show_material_folder();
+        }
+        function material_preview(mid){
+            window.open("../course/material/student_preview?mid="+mid);
+        }
+        function select_material(mid, ope) {
+            if(ope == 0) {
+                for (var i = 0; i < materials.length; i++)
+                    if (materials[i].mid == mid) {
+                        if (materials[i].type == 'FOLDER') {
+                            curr_dir = mid;
+                            get_show_material_folder();
+                        }
+                        else {
+                            download_material(mid);
+                        }
+                    }
+            }
+            else {
+                curr_dir = mid;
+                get_show_material_folder();
+            }
+        }
+    </script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="Course_list.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li><a href="Course_list.html"><span class="glyphicon glyphicon-home"></span>首页</a></li>
+                <li><a href="../timetable.html"><span class="glyphicon glyphicon-calendar"></span>课表</a></li>
+                <li><a href="../common/messageManagement/message_manage.html"><span class="glyphicon glyphicon-envelope"></span>私信</a></li>
+                <li><a href="../BBS/login"><span class="glyphicon glyphicon-comment"></span>论坛</a></li>
+                <li><a href="../common/infoModify/student_info_modify.html"><span class="glyphicon glyphicon-user"></span>个人中心</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container seta-mt">
+
+        <!-- 面包屑 -->
+        <ul class="breadcrumb">
+            <li><a href="Course_list.html">首页</a></li>
+            <li class="active" id="current_course"></li>
+        </ul>
+
+        <!-- ======================= 课程信息 ======================= -->
+        <section id="div_course">
+            <div class="seta-card">
+                <div class="seta-card__body" id="course">
+                    <div class="seta-flex seta-mb">
+                        <span class="seta-chip seta-chip--primary" id="course_cotype"></span>
+                        <span class="seta-chip"><span class="glyphicon glyphicon-education"></span><span id="course_college"></span></span>
+                    </div>
+                    <h1 class="seta-mt-0" id="course_name"></h1>
+                    <p class="seta-muted" id="course_classes"></p>
+                    <dl class="dl-horizontal seta-mb-0" id="info_div"></dl>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================= 课程通知 ======================= -->
+        <section>
+            <div class="panel-heading">
+                <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058"
+                   href="#panel-element-cn" aria-expanded="false">
+                    <span class="glyphicon glyphicon-bell"></span>课程通知
+                </a>
+            </div>
+            <div id="panel-element-cn" class="panel-collapse collapse">
+                <div class="panel-body">
+                    <div id="notice_div">
+                        <div class="seta-empty">
+                            <div class="seta-empty__icon"><span class="glyphicon glyphicon-bell"></span></div>
+                            <div class="seta-empty__title">暂无课程通知</div>
+                            <p class="seta-mb-0">教师发布通知后会显示在这里。</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================= 课程小组 ======================= -->
+        <section>
+            <div class="panel-heading">
+                <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058"
+                   href="#panel-element-gr" aria-expanded="false">
+                    <span class="glyphicon glyphicon-user"></span>课程小组
+                </a>
+            </div>
+            <div id="panel-element-gr" class="panel-collapse collapse">
+                <div class="panel-body">
+                    <div id="group_div"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================= 课程作业 ======================= -->
+        <section>
+            <div class="panel-heading">
+                <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058"
+                   href="#panel-element-hw" aria-expanded="false">
+                    <span class="glyphicon glyphicon-clipboard"></span>课程作业
+                </a>
+            </div>
+            <div id="panel-element-hw" class="panel-collapse collapse">
+                <div class="panel-body">
+                    <div id="homework_div">
+                        <div class="seta-empty">
+                            <div class="seta-empty__icon"><span class="glyphicon glyphicon-clipboard"></span></div>
+                            <div class="seta-empty__title">暂无课程作业</div>
+                            <p class="seta-mb-0">教师发布作业后会显示在这里。</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================= 资源列表 ======================= -->
+        <section id="div_show">
+            <div class="panel-heading">
+                <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058"
+                   href="#panel-element-rs" aria-expanded="false">
+                    <span class="glyphicon glyphicon-folder-open"></span>资源列表
+                </a>
+            </div>
+            <div id="panel-element-rs" class="panel-collapse collapse">
+                <div class="panel-body">
+                    <div class="seta-card">
+                        <div class="seta-card__body">
+                            <span class="seta-chip seta-chip--primary"><span class="glyphicon glyphicon-folder-open"></span>课程资料</span>
+                            <ul class="breadcrumb seta-mb-0" id="mid_path"></ul>
+                        </div>
+                    </div>
+                    <div class="seta-table-card">
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead class="data_list">
+                                <tr>
+                                    <th onclick="sort_by('TYPE')" class="textherf">类型</th>
+                                    <th onclick="sort_by('NAME')" class="textherf">文件名</th>
+                                    <th onclick="sort_by('SIZE')" class="textherf">大小</th>
+                                    <th onclick="sort_by('TIME')" class="textherf">上传时间</th>
+                                    <th onclick="sort_by('DOWN')" class="textherf">下载量</th>
+                                    <th>预览</th>
+                                    <th>下载</th>
+                                </tr>
+                                </thead>
+                                <tbody id="material_list">
+                                <tr>
+                                    <td colspan="7" class="seta-empty-cell">正在加载课程资料…</td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </div>
+</main>
+
+<!-- ======================= 创建小组 ======================= -->
+<div class="modal fade" id="modal-container-689251" role="dialog" aria-labelledby="myModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button class="close" aria-hidden="true" type="button" data-dismiss="modal">×</button>
+                <h4 class="modal-title" id="myModalLabel">创建小组</h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group seta-mb-0">
+                    <label for="groupNameInput">小组名称</label>
+                    <input type="text" class="form-control" id="groupNameInput" placeholder="例如：需求分析一组">
+                    <span class="help-block">创建后可在课程小组中邀请同学加入。</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-default" type="button" data-dismiss="modal">取消</button>
+                <button class="btn btn-primary" type="button" onclick="create_group()">确认</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <h4>软件工程教学辅助系统</h4>
+                <p>
+                    成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+</body>
+</html>

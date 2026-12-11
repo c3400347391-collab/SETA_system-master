@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<!-- 管理端首页 admin/admin_main（登录后显示欢迎信息） -->
+<!--
+  ==========================================================================
+  页面：/admin/admin_main（管理端首页 / 概览，模板 templates/admin/admin_main.html）
+  角色：管理员（AdminPageUtil.logged 校验 session.username，未登录 302 回 /admin/index）
+  功能：欢迎 hero + 「模块概览」4 张统计卡（课程/教师/学生/内容治理）+「快捷入口」6 张
+        feature-card + 底部「删除不可撤销」提示；数据全部静态，页面不发起 AJAX。
+        导航、页脚由 fragments.html 提供，body 上 setaActive='main'（导航不高亮任何菜单）。
+  接口：无接口调用（本页不查表；仅后端做登录校验）
+  跳转：课程管理 admin_course（hero 按钮 + 快捷入口）
+        学生管理 admin_student（hero 按钮 + 快捷入口）
+        教师管理 admin_teacher
+        论坛管理 ../BBS/manage（BbsPageController）
+        留言管理 ../ManagePassbyMsg（HomePageController）
+        个人信息管理 admin_info
+        导航登出 admin_logout；品牌/面包屑 admin_main 本页
+  后端：AdminMainController#main；导航片段 templates/admin/fragments.html
+  数据表：无
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <!-- 管理端导航窄屏折叠规则（由片段统一提供） -->
+    <th:block th:replace="admin/fragments :: navbarStyle"></th:block>
+    <title>管理后台 · 软件工程教学辅助系统</title>
+</head>
+
+<body th:with="setaActive='main'">
+    <nav th:replace="admin/fragments :: navbar"></nav>
+
+    <main class="seta-main">
+        <div class="container">
+            <ul class="breadcrumb">
+                <li><a href="admin_main">管理后台</a></li>
+                <li class="active">概览</li>
+            </ul>
+
+            <!-- 问候 hero -->
+            <div class="jumbotron">
+                <h1>管理员，您好！</h1>
+                <p>
+                    这里是软件工程教学辅助系统的管理后台：课程、教师、学生与站点内容都可以在这里集中维护。
+                </p>
+                <div class="seta-flex seta-mt">
+                    <a class="btn btn-default" href="admin_course">
+                        <span class="glyphicon glyphicon-book" aria-hidden="true"></span>课程管理
+                    </a>
+                    <a class="btn btn-primary" href="admin_student">
+                        <span class="glyphicon glyphicon-user" aria-hidden="true"></span>学生管理
+                    </a>
+                </div>
+            </div>
+
+            <!-- 模块概览 -->
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Overview</span>
+                    <h2 class="seta-section__title">模块概览</h2>
+                    <p class="seta-section__desc">五类数据与内容在后台各自独立维护，入口集中在顶部导航。</p>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-3 col-sm-6">
+                    <div class="stat-card">
+                        <span class="stat-card__icon"><span class="glyphicon glyphicon-book" aria-hidden="true"></span></span>
+                        <div>
+                            <div class="stat-card__value">课程管理</div>
+                            <div class="stat-card__label">课程 · 班级 · 选课名单</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <div class="stat-card">
+                        <span class="stat-card__icon"><span class="glyphicon glyphicon-education" aria-hidden="true"></span></span>
+                        <div>
+                            <div class="stat-card__value">教师管理</div>
+                            <div class="stat-card__label">教师档案 · 任课班级</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <div class="stat-card">
+                        <span class="stat-card__icon"><span class="glyphicon glyphicon-user" aria-hidden="true"></span></span>
+                        <div>
+                            <div class="stat-card__value">学生管理</div>
+                            <div class="stat-card__label">学生档案 · 选课记录</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-sm-6">
+                    <div class="stat-card">
+                        <span class="stat-card__icon"><span class="glyphicon glyphicon-comment" aria-hidden="true"></span></span>
+                        <div>
+                            <div class="stat-card__value">内容治理</div>
+                            <div class="stat-card__label">论坛帖子 · 游客留言</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 快捷入口 -->
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Shortcuts</span>
+                    <h2 class="seta-section__title">快捷入口</h2>
+                    <p class="seta-section__desc">常用的管理动作，一步直达。</p>
+                </div>
+            </div>
+
+            <div class="seta-grid">
+                <a class="feature-card" href="admin_course">
+                    <div class="feature-card__icon"><span class="glyphicon glyphicon-book" aria-hidden="true"></span></div>
+                    <h3>课程管理</h3>
+                    <p>维护课程基本信息、开课班级，并导入班级选课名单。</p>
+                    <span class="seta-act seta-mt">进入模块<span class="glyphicon glyphicon-arrow-right" aria-hidden="true"></span></span>
+                </a>
+                <a class="feature-card" href="admin_teacher">
+                    <div class="feature-card__icon"><span class="glyphicon glyphicon-education" aria-hidden="true"></span></div>
+                    <h3>教师管理</h3>
+                    <p>添加教师账号、查看教师档案与其承担的班级。</p>
+                    <span class="seta-act seta-mt">进入模块<span class="glyphicon glyphicon-arrow-right" aria-hidden="true"></span></span>
+                </a>
+                <a class="feature-card" href="admin_student">
+                    <div class="feature-card__icon"><span class="glyphicon glyphicon-user" aria-hidden="true"></span></div>
+                    <h3>学生管理</h3>
+                    <p>按学号或姓名查询学生，支持批量导入与单个导入。</p>
+                    <span class="seta-act seta-mt">进入模块<span class="glyphicon glyphicon-arrow-right" aria-hidden="true"></span></span>
+                </a>
+                <a class="feature-card" href="../BBS/manage">
+                    <div class="feature-card__icon"><span class="glyphicon glyphicon-comment" aria-hidden="true"></span></div>
+                    <h3>论坛管理</h3>
+                    <p>查看并管理论坛板块与帖子，维护讨论秩序。</p>
+                    <span class="seta-act seta-mt">进入模块<span class="glyphicon glyphicon-arrow-right" aria-hidden="true"></span></span>
+                </a>
+                <a class="feature-card" href="../ManagePassbyMsg">
+                    <div class="feature-card__icon"><span class="glyphicon glyphicon-envelope" aria-hidden="true"></span></div>
+                    <h3>留言管理</h3>
+                    <p>查看门户首页收集的游客留言与建议。</p>
+                    <span class="seta-act seta-mt">进入模块<span class="glyphicon glyphicon-arrow-right" aria-hidden="true"></span></span>
+                </a>
+                <a class="feature-card" href="admin_info">
+                    <div class="feature-card__icon"><span class="glyphicon glyphicon-cog" aria-hidden="true"></span></div>
+                    <h3>个人信息管理</h3>
+                    <p>查看管理员资料，修改密码或更新联系方式。</p>
+                    <span class="seta-act seta-mt">进入模块<span class="glyphicon glyphicon-arrow-right" aria-hidden="true"></span></span>
+                </a>
+            </div>
+
+            <div class="alert alert-info seta-mt">
+                <span class="glyphicon glyphicon-info-sign" aria-hidden="true"></span>
+                后台操作会直接作用于数据库，删除类操作不可撤销，请在执行前确认对象。
+            </div>
+        </div>
+    </main>
+
+    <div th:replace="admin/fragments :: footer"></div>
+
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

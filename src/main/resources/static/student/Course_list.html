@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/student/Course_list.html（学生端「我的课程」首页，登录后学生角色落地页）
+  功能：页面加载即拉取当前学生姓名与已选课程，按 学院·类型/课程名/教学计划 渲染课程卡片；
+        顶部导航到课表、私信、论坛、个人中心；seta-ui.js 额外渲染 24 小时内截止作业提醒条。
+  接口：GET /student/Course_list        学生姓名 + 课程数组（页面内 $.ajax，dataType:'text'）
+        GET /student/reminder/list      24h 内截止作业与未读站内信（/js/seta-ui.js 全局调用）
+  跳转：课程卡片「进入课程」→ Course_main.html?tid=&coid=&clid=（jump()）
+        导航 → ../timetable.html、../common/messageManagement/message_manage.html、
+               ../BBS/login、../common/infoModify/student_info_modify.html、../logout/logout
+  后端：StudentController#courseList、HomeworkRemindController#studentReminders
+  说明：返回串形如「姓名&&&课程JSON数组」，由 createCourseBlock() 用 split("&&&") 拆分后渲染。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <title>我的课程 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="SETA 学生端：查看本学期课程，进入课程主页查看通知、资料、作业与小组。" />
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+
+    <script>
+        $(document).ready(function(){
+            $.ajax({
+                url:'Course_list',
+                type:'GET', //GET
+                async:true,    //或false,是否异步
+                data:{
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    if(data == "fail_no_connection" || data == "fail_select_error")
+                        alert("没有登陆的学生!");
+                    else if(data != "fail_no_course"){
+                        var courseBlock = createCourseBlock(data);
+                        document.getElementById("courseList").innerHTML = courseBlock;
+
+                        var oDate = new Date();
+                        if (oDate.getHours() < 6)
+                            $("#greet").text("。注意休息，深夜好！");
+                        else if (oDate.getHours() < 8)
+                            $("#greet").text("。新的一天，清晨好！");
+                        else if (oDate.getHours() < 12)
+                            $("#greet").text("。新的一天，上午好！");
+                        else if (oDate.getHours() < 14)
+                            $("#greet").text("。新的一天，中午好！");
+                        else if (oDate.getHours() < 17)
+                            $("#greet").text("。新的一天，下午好！");
+                        else if (oDate.getHours() < 19)
+                            $("#greet").text("。新的一天，黄昏好！");
+                        else if (oDate.getHours() < 23)
+                            $("#greet").text("。新的一天，晚上好！");
+                        else
+                            $("#greet").text("，注意休息，深夜好！");
+                    }
+                },
+                error:function(xhr,textStatus){
+                    alert("Error!");
+                },
+                complete:function(){
+                }
+            })
+        });
+    </script>
+    <script language="javascript">
+        /* 动态卡片在 seta-ui 初始化之后插入，直接取主题图标库渲染内联 SVG */
+        function svgIcon(name) {
+            return (window.SETA && window.SETA.icon) ? window.SETA.icon(name) : "";
+        }
+        function createCourseBlock(data){
+            document.getElementById("name").innerHTML = data.split("&&&")[0];
+            document.getElementById("type").innerHTML = "同学";
+            var obj = eval(data.split("&&&")[1]);
+            var courseBlock = "";
+            for(var i = 0; i < obj.length; i++){
+                courseBlock = courseBlock + singleCourseString(obj[i].coname, obj[i].college, obj[i].cotype, obj[i].plan, obj[i].tid, obj[i].coid, obj[i].clid);
+            }
+            return courseBlock;
+        }
+        function singleCourseString(coname, college, cotype, plan, tid, coid, clid){
+            var string = "";
+            string = string +
+                    "<article class='course-card'>" +
+                    "  <span class='course-card__badge'>" + college + " · " + cotype + "</span>" +
+                    "  <h3 class='course-card__title'>" + coname + "</h3>" +
+                    "  <p class='course-card__desc seta-clamp-3'>" + plan + "</p>" +
+                    "  <div class='course-card__foot'>" +
+                    "    <span class='course-card__meta'>" + svgIcon('book') + "课程主页</span>" +
+                    "    <button type='button' class='course-card__action' onclick='jump(" + tid + "," + coid + "," + clid + ")'>进入课程" + svgIcon('arrow-right') + "</button>" +
+                    "  </div>" +
+                    "</article>";
+            return string;
+        }
+        function jump(tid, coid, clid){
+            window.location.href="Course_main.html?tid=" + tid + "&coid=" + coid + "&clid=" + clid;
+        }
+    </script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="Course_list.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li class="active"><a href="Course_list.html"><span class="glyphicon glyphicon-home"></span>首页</a></li>
+                <li><a href="../timetable.html"><span class="glyphicon glyphicon-calendar"></span>课表</a></li>
+                <li><a href="../common/messageManagement/message_manage.html"><span class="glyphicon glyphicon-envelope"></span>私信</a></li>
+                <li><a href="../BBS/login"><span class="glyphicon glyphicon-comment"></span>论坛</a></li>
+                <li><a href="../common/infoModify/student_info_modify.html"><span class="glyphicon glyphicon-user"></span>个人中心</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <!-- ======================= 问候区 ======================= -->
+    <div class="container" id="div_greet">
+        <div class="jumbotron">
+            <h1><span id="name"></span><span id="type"></span><span id="greet"></span></h1>
+            <p>课程通知、教学资料、作业提交与小组协作都在这里，选择下方的课程开始今天的学习。</p>
+        </div>
+    </div>
+
+    <!-- ======================= 课程列表 ======================= -->
+    <div class="container" id="div_show">
+        <div class="seta-section">
+            <div>
+                <span class="seta-section__eyebrow">Courses</span>
+                <h2 class="seta-section__title">我的课程</h2>
+                <p class="seta-section__desc">这里是本学期你已选的全部课程，进入课程主页可以查看通知、资料、作业与小组。</p>
+            </div>
+        </div>
+        <div class="seta-grid" id="courses">
+            <!-- JS 将课程卡片写入 #courseList；卡片直接参与外层网格 -->
+            <div id="courseList">
+                <div class="seta-empty">
+                    <div class="seta-empty__icon"><span class="glyphicon glyphicon-book"></span></div>
+                    <div class="seta-empty__title">暂无课程</div>
+                    <p class="seta-mb-0">请联系任课教师或教务确认选课信息。</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <h4>软件工程教学辅助系统</h4>
+                <p>
+                    成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+</body>
+</html>

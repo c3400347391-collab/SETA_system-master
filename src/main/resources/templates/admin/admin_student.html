@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/admin/admin_student（管理端“学生管理”，模板 admin/admin_student.html）
+  角色：管理员；由 AdminPageUtil.logged 校验 session.username，未登录 302 → /admin/index
+  功能：三个面板——按学号/姓名查询学生、Excel 批量导入学生、单个录入学号+姓名；
+        顶部导航与页脚来自 admin/fragments 片段（th:replace）。
+  接口：GET  /admin/admin_student_query     查询表单（option=username|name，keyword 模糊匹配）
+        POST /admin/admin_student_insert1  批量导入（multipart，字段 file；Excel A列学号、B列姓名）
+        POST /admin/admin_student_insert2  单个导入（字段 username/name）
+  跳转：查询 → admin_student_query.html；导入结果由后端 alert + window.location.href 回本页；
+        面包屑“管理后台” → admin_main
+  后端：AdminStudentController#student/#query/#insert1/#insert2、AdminExcelImportService#importStudents
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <!-- 管理端导航窄屏折叠规则（由片段统一提供） -->
+    <th:block th:replace="admin/fragments :: navbarStyle"></th:block>
+    <title>学生管理 · 软件工程教学辅助系统</title>
+</head>
+
+<body th:with="setaActive='student'">
+    <nav th:replace="admin/fragments :: navbar"></nav>
+
+    <main class="seta-main">
+        <div class="container">
+            <ul class="breadcrumb">
+                <li><a href="admin_main">管理后台</a></li>
+                <li class="active">学生管理</li>
+            </ul>
+
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Students</span>
+                    <h2 class="seta-section__title">学生管理</h2>
+                    <p class="seta-section__desc">按学号或姓名查询学生，也支持批量导入与单个新增。</p>
+                </div>
+            </div>
+
+            <!-- 查询学生 -->
+            <div class="seta-card">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-search" aria-hidden="true"></span>查询学生</h3>
+                </div>
+                <form method="get" action="admin_student_query" role="form">
+                    <div class="seta-card__body">
+                        <div class="row">
+                            <div class="col-md-4 col-sm-5">
+                                <div class="form-group seta-mb-0">
+                                    <label for="student-option">查询字段</label>
+                                    <select name="option" id="student-option" class="form-control">
+                                        <option value="username" selected="selected">学号</option>
+                                        <option value="name">姓名</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="col-md-8 col-sm-7">
+                                <div class="form-group seta-mb-0">
+                                    <label for="student-keyword">关键字</label>
+                                    <div class="seta-search">
+                                        <input type="text" id="student-keyword" name="keyword"
+                                               placeholder="输入学号或姓名关键字">
+                                        <button type="submit" name="button" value="提交" class="btn btn-primary">
+                                            <span class="glyphicon glyphicon-search" aria-hidden="true"></span>搜索
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <div class="row">
+                <!-- 批量导入 -->
+                <div class="col-md-6">
+                    <div class="seta-card">
+                        <div class="seta-card__head">
+                            <h3 class="seta-card__title"><span class="glyphicon glyphicon-upload" aria-hidden="true"></span>批量导入学生</h3>
+                        </div>
+                        <form method="post" action="admin_student_insert1" role="form" enctype="multipart/form-data">
+                            <div class="seta-card__body">
+                                <div class="alert alert-info">
+                                    <span class="glyphicon glyphicon-info-sign" aria-hidden="true"></span>
+                                    选择学生名单文件后提交，系统将批量写入学生账号。
+                                </div>
+                                <div class="form-group seta-mb-0">
+                                    <label for="student-batch-file">选择文件</label>
+                                    <input type="file" class="form-control" id="student-batch-file" name="file">
+                                </div>
+                            </div>
+                            <div class="seta-card__foot">
+                                <button type="submit" class="btn btn-primary" name="button" value="提交">
+                                    <span class="glyphicon glyphicon-ok" aria-hidden="true"></span>提交
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- 单个导入 -->
+                <div class="col-md-6">
+                    <div class="seta-card">
+                        <div class="seta-card__head">
+                            <h3 class="seta-card__title"><span class="glyphicon glyphicon-plus" aria-hidden="true"></span>单个导入学生</h3>
+                        </div>
+                        <form method="post" action="admin_student_insert2" role="form">
+                            <div class="seta-card__body">
+                                <div class="form-group">
+                                    <label for="student-username">学号</label>
+                                    <input type="text" class="form-control" id="student-username" name="username"
+                                           placeholder="学号">
+                                </div>
+                                <div class="form-group seta-mb-0">
+                                    <label for="student-name">姓名</label>
+                                    <input type="text" class="form-control" id="student-name" name="name"
+                                           placeholder="姓名">
+                                </div>
+                            </div>
+                            <div class="seta-card__foot">
+                                <button type="submit" class="btn btn-primary" name="button" value="提交">
+                                    <span class="glyphicon glyphicon-ok" aria-hidden="true"></span>提交
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div th:replace="admin/fragments :: footer"></div>
+
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

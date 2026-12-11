@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<!-- 页面：ManagePassbyMsg（管理员查看游客留言列表，每行附删除链接；页面无重置密码逻辑） -->
+<!--
+  ==========================================================================
+  页面：templates/home/ManagePassbyMsg.html（服务端模板，访问路径 GET /ManagePassbyMsg）
+  角色：管理员（session userType='admin' 且 userName、userID 均存在；否则后端输出
+        alert('管理员请先登录') 并跳转 ../admin/admin_login）
+  功能：全量列出游客通过门户“游客留言”弹窗提交的建议（passby_message），
+        每张卡片显示留言编号 #pmid、内容 message、邮箱 email，
+        并提供“删除”链接；无留言时显示“暂无游客留言”空状态。
+  接口：GET /ManagePassbyMsg    留言列表（model.rows = select * from passby_message）
+        GET /deletePMsg?pmid=  删除单条留言（本页删除链接，onclick confirm 二次确认后
+                                   后端 alert('删除留言成功'/'删除留言失败') + history.go(-1)）
+  跳转：品牌/面包屑“管理后台” → ../admin/admin_main
+        导航“课程管理/教师管理/学生管理/论坛管理” → ../admin/admin_course、
+        ../admin/admin_teacher、../admin/admin_student、../BBS/manage
+        导航“留言管理” → ../ManagePassbyMsg（当前页）
+        个人信息下拉 → ../admin/admin_info、admin_info_password、admin_info_modify
+        登出 → ../admin/admin_logout
+  后端：com.seta.home.HomePageController#managePassbyMsg（passby_message → model.rows）
+        com.seta.home.HomePageController#deletePMsg（delete from passby_message where pmid=?）
+  数据表：passby_message（pmid、email、message）
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <meta charset="UTF-8">
+    <title>留言管理 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="../admin/admin_main">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li>
+                    <a href="../admin/admin_course"><span class="glyphicon glyphicon-book"></span>课程管理</a>
+                </li>
+                <li>
+                    <a href="../admin/admin_teacher"><span class="glyphicon glyphicon-user"></span>教师管理</a>
+                </li>
+                <li>
+                    <a href="../admin/admin_student"><span class="glyphicon glyphicon-user"></span>学生管理</a>
+                </li>
+                <li>
+                    <a href="../BBS/manage"><span class="glyphicon glyphicon-list"></span>论坛管理</a>
+                </li>
+                <li class="active">
+                    <a href="../ManagePassbyMsg"><span class="glyphicon glyphicon-envelope"></span>留言管理</a>
+                </li>
+                <li class="dropdown">
+                    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button"
+                       aria-haspopup="true" aria-expanded="false">
+                        <span class="glyphicon glyphicon-cog"></span>个人信息<strong class="caret"></strong>
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li><a href="../admin/admin_info">查看个人信息</a></li>
+                        <li><a href="../admin/admin_info_password">修改密码</a></li>
+                        <li><a href="../admin/admin_info_modify">修改个人信息</a></li>
+                        <li class="divider"></li>
+                        <li><a href="../admin/admin_logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container">
+
+        <div class="seta-mt">
+            <ul class="breadcrumb">
+                <li><a href="../admin/admin_main">管理后台</a></li>
+                <li class="active">留言管理</li>
+            </ul>
+        </div>
+
+        <div class="seta-section seta-mt-0">
+            <div>
+                <span class="seta-section__eyebrow">Guest Messages</span>
+                <h2 class="seta-section__title">游客留言</h2>
+                <p class="seta-section__desc">门户首页「游客留言」表单收集到的建议与反馈，可在此查看并删除。</p>
+            </div>
+            <span class="seta-chip seta-chip--primary">
+                <span class="glyphicon glyphicon-user"></span>管理员，您好
+            </span>
+        </div>
+
+        <div class="seta-section seta-mt-0">
+            <div>
+                <span class="seta-section__eyebrow">Messages</span>
+                <h3 class="seta-section__title">全部留言</h3>
+            </div>
+            <span class="seta-chip">共 <span th:text="${#lists.size(rows)}"></span> 条</span>
+        </div>
+
+        <div class="row">
+            <div class="col-md-6 col-sm-12" th:each="row : ${rows}">
+                <article class="seta-card seta-card--hover">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title">
+                            <span class="glyphicon glyphicon-envelope"></span>留言 #<span th:text="${row['pmid']}"></span>
+                        </h3>
+                        <a class="seta-act seta-act--danger" th:href="'deletePMsg?pmid='+${row['pmid']}"
+                           onclick="return confirm('确认删除这条留言吗？');">
+                            <span class="glyphicon glyphicon-trash"></span>删除
+                        </a>
+                    </div>
+                    <div class="seta-card__body">
+                        <p class="seta-prose" th:text="${row['message']}"></p>
+                        <div class="seta-flex seta-mt">
+                            <span class="seta-chip">
+                                <span class="glyphicon glyphicon-envelope"></span><span th:text="${row['email']}"></span>
+                            </span>
+                        </div>
+                    </div>
+                </article>
+            </div>
+
+            <div class="col-md-12" th:if="${#lists.isEmpty(rows)}">
+                <div class="seta-empty">
+                    <div class="seta-empty__icon"><span class="glyphicon glyphicon-inbox"></span></div>
+                    <div class="seta-empty__title">暂无游客留言</div>
+                    <p class="seta-mb-0">门户首页收到留言后会显示在这里。</p>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <div class="footer-brand">软件工程教学辅助系统</div>
+                <p>
+                    成员组成: 崔杰伦/刘志波/段美卉/朱梓琪/于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+</body>
+</html>

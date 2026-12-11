@@ -1,0 +1,28 @@
+# 构建产物
+target/
+*.class
+*.jar
+
+# 本地上传文件（学生作业、课程资料、头像等，不应进仓库）
+upload/
+
+# IDE / 编辑器
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# 系统与日志
+.DS_Store
+Thumbs.db
+*.log
+run-out.log
+run-err.log
+
+# 数据库备份（含演示数据/账号，避免公开）
+docs/qa/backup/*.sql
+
+# 页面截图（如需展示可单独放到 docs/screenshots 并手动提交）
+docs/screenshots/

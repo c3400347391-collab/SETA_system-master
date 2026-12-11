@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<!-- 管理端公共片段：navbar / footer 被 15 个管理页复用（templates/admin 下的其它模板） -->
+<!--
+  ==========================================================================
+  文件：templates/admin/fragments.html（管理端公共片段，不是独立页面，无对应 URL）
+  用途：提供三个 Thymeleaf 片段，被 templates/admin 下各页面通过 th:replace / th:block 引用：
+        navbarStyle —— 管理端导航窄屏（<1200px）折叠 CSS，页面在 <head> 内引用
+        navbar      —— 固定顶部导航（品牌 + 6 个菜单 + 登出），当前页高亮由页面 body 上的
+                       th:with="setaActive='...'" 决定（course/teacher/student/info/infoPassword/
+                       infoModify；admin_main.html 传 'main'，因此概览页不高亮菜单）
+        footer      —— 页脚（成员名单、课外学习/友情链接、软件工程[10]）
+  功能：统一管理端导航与页脚，避免逐页重复；本文件不含表单，也不发起接口请求。
+  调用接口：无（片段内只有普通链接，点击后由对应 Controller 渲染新页面）
+  页面入口：admin_main.html、admin_course.html、admin_course_detail.html、admin_course_modify.html、
+            admin_course_student_insert.html、admin_info.html、admin_info_modify.html、
+            admin_info_password.html，以及 admin_student*/admin_teacher* 系列模板
+  跳转：品牌与「管理后台」→ admin_main；课程管理 admin_course；教师管理 admin_teacher；
+        学生管理 admin_student；论坛管理 ../BBS/manage；留言管理 ../ManagePassbyMsg；
+        个人信息下拉 → admin_info / admin_info_password / admin_info_modify；
+        登出 admin_logout
+  后端：链接对应的 AdminMainController、AdminCourseController、AdminStudentController、
+        AdminTeacherController、AdminLoginPage#logout、BbsPageController、HomePageController
+  数据表：无（本片段只做导航，不查表）
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <title>管理端公共片段</title>
+    <!-- ==================================================================
+         本文件只提供片段，不单独渲染。三个片段：
+           navbarStyle —— 管理端导航有 7 个条目，1200px 以下提前折叠，
+                          避免导航换行后遮挡内容（页面在 <head> 里引用，避免逐页重复）
+           navbar      —— 顶部导航，结构与 class 与各管理端页面保持一致；
+                          片段保持通用，当前页高亮由页面在 <body> 上声明
+                          th:with="setaActive='course'" 之类的值决定（见下）
+           footer      —— 页脚
+         静态资源统一用绝对路径 /css /js；页面间链接保持 （Spring 路由）
+         ================================================================== -->
+    <th:block th:fragment="navbarStyle">
+        <style>
+            @media (max-width: 1199px) {
+                .navbar-header { float: none; }
+                .navbar-toggle { display: block; }
+                .navbar-nav, .navbar-nav.navbar-right { float: none !important; margin: 6px 0 10px; }
+                .navbar-nav > li { float: none; }
+                .navbar.navbar-default .navbar-nav > li > a { padding: 13px 16px; }
+                .navbar-collapse.collapse { display: none !important; }
+                .navbar-collapse.collapse.in {
+                    display: block !important;
+                    margin-top: 6px;
+                    padding: 10px 8px 14px;
+                    background: rgba(9, 14, 30, .96);
+                    border-radius: 0 0 18px 18px;
+                    max-height: calc(100vh - 84px);
+                    overflow-y: auto;
+                }
+                .navbar-nav .open .dropdown-menu {
+                    position: static;
+                    float: none;
+                    width: auto;
+                    margin: 4px 0 6px;
+                    background: rgba(255, 255, 255, .06);
+                    border: 0;
+                    box-shadow: none;
+                }
+                .navbar-nav .open .dropdown-menu > li > a { color: rgba(255, 255, 255, .8); }
+                .navbar-nav .open .dropdown-menu > li > a:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+            }
+        </style>
+    </th:block>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation" th:fragment="navbar">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse"
+                    data-target="#seta-navbar" aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span><span class="icon-bar"></span><span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="admin_main">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <!-- 高亮值：course / teacher / student / info / infoPassword / infoModify，
+                     由各页面在 body 上以 setaActive 变量声明；未声明则不高亮 -->
+                <li th:classappend="${setaActive == 'course'} ? 'active'"><a href="admin_course"><span class="glyphicon glyphicon-book" aria-hidden="true"></span>课程管理</a></li>
+                <li th:classappend="${setaActive == 'teacher'} ? 'active'"><a href="admin_teacher"><span class="glyphicon glyphicon-education" aria-hidden="true"></span>教师管理</a></li>
+                <li th:classappend="${setaActive == 'student'} ? 'active'"><a href="admin_student"><span class="glyphicon glyphicon-user" aria-hidden="true"></span>学生管理</a></li>
+                <li><a href="../BBS/manage"><span class="glyphicon glyphicon-comment" aria-hidden="true"></span>论坛管理</a></li>
+                <li><a href="../ManagePassbyMsg"><span class="glyphicon glyphicon-envelope" aria-hidden="true"></span>留言管理</a></li>
+                <li class="dropdown" th:classappend="${setaActive == 'info' or setaActive == 'infoPassword' or setaActive == 'infoModify'} ? 'active'">
+                    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true">
+                        <span class="glyphicon glyphicon-cog" aria-hidden="true"></span>个人信息管理<span class="caret"></span>
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li th:classappend="${setaActive == 'info'} ? 'active'"><a href="admin_info"><span class="glyphicon glyphicon-user" aria-hidden="true"></span>查看个人信息</a></li>
+                        <li th:classappend="${setaActive == 'infoPassword'} ? 'active'"><a href="admin_info_password"><span class="glyphicon glyphicon-lock" aria-hidden="true"></span>修改密码</a></li>
+                        <li th:classappend="${setaActive == 'infoModify'} ? 'active'"><a href="admin_info_modify"><span class="glyphicon glyphicon-edit" aria-hidden="true"></span>修改个人信息</a></li>
+                    </ul>
+                </li>
+                <li><a href="admin_logout"><span class="glyphicon glyphicon-off" aria-hidden="true"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer" th:fragment="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <div class="footer-brand">软件工程教学辅助系统</div>
+                <p>
+                    成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<!-- 课程论坛首页：学生/教师分组展示帖子 + 发帖弹窗 -->
+<!--
+  ==========================================================================
+  页面：/BBS/index（课程论坛首页，Thymeleaf 模板 templates/bbs/index.html）
+  角色：学生（看自己所在小组的小组讨论帖）、教师（看自己所授课程的小组答疑帖 + 作业问答帖）、
+        助教无独立分支，identity='TA' 时两组板块均为空；管理员从后台 ../BBS/manage 进管理页。
+  功能：按“小组/课程”分板块列出 frozon=0 的帖子（标题、内容摘要、发布日期、热度、查看细节、删除），
+        顶部“发帖子”打开弹窗（学生选小组、教师选课程）；空态提示发起第一个话题。
+  接口：GET  /BBS/index        本页数据（BbsPageController#index：id/name/identity/groups/courses/
+                                   groupSections/hwSections，未登录则 alert('请先登录') 跳登录页）
+        POST /BBS/post         发帖弹窗提交（#send_post：id、identity、select_group 或 select_course、title、content）
+        GET  /BBS/delete       帖子行“删除”（delType=post&entry=group|homework&id=&back=index）
+        GET  /BBS/returnCenter 导航“返回个人中心”
+        GET  /BBS/myposts      下拉菜单“我的发表”
+        GET  /BBS/myreply      下拉菜单“我的回复”
+  跳转：帖子标题/“查看细节” → detail?type=group&post_id=&gid=（教师链接额外带 &coid=）
+                             detail?type=homework&post_id=&coid=
+        面包屑“个人中心”→ returnCenter；发帖成功 → alert 后 index；登出 → ../logout/logout
+  后端：BbsPageController#index、BbsActionController#post、BbsActionController#delete、BbsActionController#returnCenter
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <meta charset="UTF-8">
+    <title>课程论坛 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+    <script type="text/javascript">
+      $(document).ready(function(){
+        $('#send_btn').click(function(){
+                $('#send_post').submit();
+                return false;
+            });
+      });
+
+    </script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="index">课程论坛</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li class="active">
+                    <a href="index"><span class="glyphicon glyphicon-comment"></span>论坛首页</a>
+                </li>
+                <li>
+                    <a href="returnCenter"><span class="glyphicon glyphicon-home"></span>返回个人中心</a>
+                </li>
+                <li class="dropdown">
+                    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button"
+                       aria-haspopup="true" aria-expanded="false">
+                        <span class="glyphicon glyphicon-list"></span>帖子管理<strong class="caret"></strong>
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li><a href="myposts"><span class="glyphicon glyphicon-file"></span>我的发表</a></li>
+                        <li><a href="myreply"><span class="glyphicon glyphicon-comment"></span>我的回复</a></li>
+                    </ul>
+                </li>
+                <li>
+                    <a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+
+    <!-- ======================= 欢迎 / 发帖入口 ======================= -->
+    <div class="container">
+        <div class="seta-mt">
+            <ul class="breadcrumb">
+                <li><a href="returnCenter">个人中心</a></li>
+                <li class="active">课程论坛</li>
+            </ul>
+        </div>
+
+        <div class="seta-section seta-mt-0">
+            <div>
+                <span class="seta-section__eyebrow">Course Forum</span>
+                <h2 class="seta-section__title">你好，<span th:text="${name}"></span>！</h2>
+                <p class="seta-section__desc">你可以在小组中讨论问题，也可以参与课程的作业讨论。发帖前请先选择对应板块。</p>
+            </div>
+            <div class="seta-flex">
+                <a id="modal-213536" href="#modal-container-213536" role="button" class="btn btn-primary"
+                   data-toggle="modal">
+                    <span class="glyphicon glyphicon-plus"></span>发帖子
+                </a>
+            </div>
+        </div>
+
+        <!-- ======================= 发帖弹窗 ======================= -->
+        <div class="modal fade" id="modal-container-213536" role="dialog" aria-labelledby="myModalLabel"
+             aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+                        <h4 class="modal-title" id="myModalLabel">
+                            <th:block th:if="${identity == 'teacher'}">在作业板块发帖</th:block>
+                            <th:block th:if="${identity == 'student'}">在小组讨论板块发帖</th:block>
+                        </h4>
+                    </div>
+                    <div class="modal-body">
+                        <form role="form" id="send_post" action="post" method="POST">
+                            <input type="text" style="display:none;" name="id" id="id" th:value="${id}"/>
+                            <input type="text" style="display:none;" name="identity" id="identity" th:value="${identity}"/>
+
+                            <th:block th:if="${identity == 'student'}">
+                                <div class="form-group">
+                                    <label for="select_group">选择小组</label>
+                                    <select class="form-control" id="select_group" name="select_group">
+                                        <option th:each="g : ${groups}" th:text="${g.key}"></option>
+                                    </select>
+                                </div>
+                            </th:block>
+                            <th:block th:if="${identity == 'teacher'}">
+                                <div class="form-group">
+                                    <label for="select_course">选择课程</label>
+                                    <select class="form-control" id="select_course" name="select_course">
+                                        <option th:each="c : ${courses}" th:text="${c.key}"></option>
+                                    </select>
+                                </div>
+                            </th:block>
+
+                            <div class="form-group">
+                                <label for="title">帖子标题</label>
+                                <input type="text" class="form-control" name="title" id="title"
+                                       placeholder="用一句话概括你的问题"/>
+                            </div>
+                            <div class="form-group seta-mb-0">
+                                <label for="content">帖子内容</label>
+                                <textarea name="content" id="content" class="form-control" rows="7"
+                                          placeholder="描述问题的背景、你已经尝试过的做法以及期望的结果"></textarea>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>
+                        <button type="button" id="send_btn" class="btn btn-primary">
+                            <span class="glyphicon glyphicon-send"></span>发表
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================= 小组讨论 / 小组答疑 ======================= -->
+    <div class="container" id="grp_posts">
+        <th:block th:each="sec : ${groupSections}">
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Group</span>
+                    <h2 class="seta-section__title" th:text="${sec['title']}"></h2>
+                    <p class="seta-section__desc">你所在小组 / 所授课程的小组讨论帖，点击标题查看正文与全部回复。</p>
+                </div>
+            </div>
+            <div class="seta-table-card">
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                        <tr>
+                            <th>标题</th>
+                            <th>发布日期</th>
+                            <th>回复量</th>
+                            <th>操作</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="p : ${sec['posts']}">
+                            <td>
+                                <a class="seta-ink seta-clamp-2" th:href="${p['href']}"
+                                   th:text="${p['title']}"></a>
+                                <div class="seta-tiny seta-muted seta-clamp-2" th:text="${p['content']}"></div>
+                            </td>
+                            <td class="seta-tiny seta-muted"
+                                th:text="${#dates.format(p['post_date'],'yyyy-MM-dd HH:mm:ss')}"></td>
+                            <td><span class="seta-chip seta-chip--primary" th:text="${p['hotness']}"></span></td>
+                            <td>
+                                <a class="seta-act" th:href="${p['href']}">
+                                    <span class="glyphicon glyphicon-chevron-right"></span>查看细节
+                                </a>
+                                <a class="seta-act seta-act--danger" th:if="${p['canDelete']}"
+                                   th:href="'delete?delType=post&entry=group&id='+${p['post_id']}+'&back=index'"
+                                   onclick="return confirm('确定删除该帖子吗？')">
+                                    <span class="glyphicon glyphicon-trash"></span>删除
+                                </a>
+                            </td>
+                        </tr>
+                        <tr th:if="${#lists.isEmpty(sec['posts'])}">
+                            <td colspan="4" class="seta-empty-cell">该板块暂无帖子</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </th:block>
+    </div>
+
+    <!-- ======================= 作业问答 ======================= -->
+    <div class="container" id="hwk_posts">
+        <th:block th:each="sec : ${hwSections}">
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Homework</span>
+                    <h2 class="seta-section__title" th:text="${sec['title']}"></h2>
+                    <p class="seta-section__desc">围绕课程作业的提问与讨论，点击标题查看正文与全部回复。</p>
+                </div>
+            </div>
+            <div class="seta-table-card">
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                        <tr>
+                            <th>标题</th>
+                            <th>发布日期</th>
+                            <th>回复量</th>
+                            <th>操作</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="p : ${sec['posts']}">
+                            <td>
+                                <a class="seta-ink seta-clamp-2" th:href="${p['href']}"
+                                   th:text="${p['title']}"></a>
+                                <div class="seta-tiny seta-muted seta-clamp-2" th:text="${p['content']}"></div>
+                            </td>
+                            <td class="seta-tiny seta-muted"
+                                th:text="${#dates.format(p['post_date'],'yyyy-MM-dd HH:mm:ss')}"></td>
+                            <td><span class="seta-chip seta-chip--primary" th:text="${p['hotness']}"></span></td>
+                            <td>
+                                <a class="seta-act" th:href="${p['href']}">
+                                    <span class="glyphicon glyphicon-chevron-right"></span>查看细节
+                                </a>
+                                <a class="seta-act seta-act--danger" th:if="${p['canDelete']}"
+                                   th:href="'delete?delType=post&entry=homework&id='+${p['post_id']}+'&back=index'"
+                                   onclick="return confirm('确定删除该帖子吗？')">
+                                    <span class="glyphicon glyphicon-trash"></span>删除
+                                </a>
+                            </td>
+                        </tr>
+                        <tr th:if="${#lists.isEmpty(sec['posts'])}">
+                            <td colspan="4" class="seta-empty-cell">该板块暂无帖子</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </th:block>
+    </div>
+
+    <!-- ======================= 空状态 ======================= -->
+    <div class="container" th:if="${#lists.isEmpty(groupSections) and #lists.isEmpty(hwSections)}">
+        <div class="seta-empty">
+            <div class="seta-empty__icon"><span class="glyphicon glyphicon-inbox"></span></div>
+            <div class="seta-empty__title">暂无帖子</div>
+            <p class="seta-mb-0">点击右上角「发帖子」，在小组讨论或作业问答板块发起第一个话题。</p>
+        </div>
+    </div>
+
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <div class="footer-brand">软件工程教学辅助系统</div>
+                <p>
+                    成员组成: 崔杰伦/刘志波/段美卉/朱梓琪/于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+</body>
+</html>

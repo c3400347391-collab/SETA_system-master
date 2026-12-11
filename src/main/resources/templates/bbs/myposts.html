@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<!-- 我的发表：学生小组帖按日期分组 / 教师作业帖按课程分组 -->
+<!--
+  ==========================================================================
+  页面：/BBS/myposts（我的发表，Thymeleaf 模板 templates/bbs/myposts.html）
+  角色：学生（列出自己 group_post，按发布日期 yyyy-MM-dd 分组出小标题）；
+        教师（列出自己 homework_post，按课程 coid 分组出课程名小标题）
+  功能：卡片列表展示本人每个帖子的标题、内容、所属课程、所属队伍（学生）/发布时间/热度，
+        卡片右上“查看详情”进帖子详情、“删除”软删除该帖；无帖子时显示空态。
+  接口：GET /BBS/myposts  本页数据（BbsPageController#myposts → identity、posts，
+                              每条含 showHeader/header/postDateStr/courseName/groupName）
+        GET /BBS/detail   卡片“查看详情”（type=group|homework&post_id=）
+        GET /BBS/delete   卡片“删除”（delType=post&entry=group|homework&id=&back=myposts）
+        GET /BBS/returnCenter 导航“返回个人中心”
+  跳转：面包屑“课程论坛”与“返回论坛” → index；导航“我的回复” → myreply；
+        登出 → ../logout/logout；删除成功 → alert 后回 myposts（带 _r 参数刷新）
+  后端：BbsPageController#myposts、BbsActionController#delete
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <meta charset="UTF-8">
+    <title>我的发表 · 课程论坛</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="index">课程论坛</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li>
+                    <a href="index"><span class="glyphicon glyphicon-comment"></span>论坛首页</a>
+                </li>
+                <li>
+                    <a href="returnCenter"><span class="glyphicon glyphicon-home"></span>返回个人中心</a>
+                </li>
+                <li class="dropdown active">
+                    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button"
+                       aria-haspopup="true" aria-expanded="false">
+                        <span class="glyphicon glyphicon-list"></span>帖子管理<strong class="caret"></strong>
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li class="active"><a href="myposts"><span class="glyphicon glyphicon-file"></span>我的发表</a></li>
+                        <li><a href="myreply"><span class="glyphicon glyphicon-comment"></span>我的回复</a></li>
+                    </ul>
+                </li>
+                <li>
+                    <a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container">
+
+        <div class="seta-mt">
+            <ul class="breadcrumb">
+                <li><a href="index">课程论坛</a></li>
+                <li class="active">我的发表</li>
+            </ul>
+        </div>
+
+        <div class="seta-section seta-mt-0 seta-mb-0">
+            <div>
+                <span class="seta-section__eyebrow">My Posts</span>
+                <h2 class="seta-section__title">我的发表</h2>
+                <p class="seta-section__desc">你发起过的全部讨论帖，按发布时间 / 所属课程分组展示。</p>
+            </div>
+            <div class="seta-flex">
+                <a class="btn btn-default" href="index">
+                    <span class="glyphicon glyphicon-arrow-left"></span>返回论坛
+                </a>
+            </div>
+        </div>
+
+        <!-- ======================= 学生：我的小组帖 ======================= -->
+        <th:block th:if="${identity == 'student'}">
+            <th:block th:each="p : ${posts}">
+                <div class="seta-section" th:if="${p['showHeader']}">
+                    <div>
+                        <span class="seta-section__eyebrow">Posted</span>
+                        <h3 class="seta-section__title" th:text="${p['header']}"></h3>
+                    </div>
+                </div>
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title" th:text="${p['title']}"></h3>
+                        <div class="seta-flex">
+                            <a class="seta-act" th:href="'detail?type=group&post_id='+${p['post_id']}">
+                                <span class="glyphicon glyphicon-chevron-right"></span>查看详情
+                            </a>
+                            <a class="seta-act seta-act--danger"
+                               th:href="'delete?delType=post&entry=group&id='+${p['post_id']}+'&back=myposts'"
+                               onclick="return confirm('确定要删除这条帖子吗？删除后不可恢复。');">
+                                <span class="glyphicon glyphicon-trash"></span>删除
+                            </a>
+                        </div>
+                    </div>
+                    <div class="seta-card__body">
+                        <p class="seta-prose" th:text="${p['content']}"></p>
+                        <div class="seta-flex">
+                            <span class="seta-chip">
+                                <span class="glyphicon glyphicon-book"></span>所属课程 / <span th:text="${p['courseName']}"></span>
+                            </span>
+                            <span class="seta-chip">
+                                <span class="glyphicon glyphicon-user"></span>所属队伍 / <span th:text="${p['groupName']}"></span>
+                            </span>
+                            <span class="seta-chip">
+                                <span class="glyphicon glyphicon-time"></span>发表于 <span th:text="${p['postDateStr']}"></span>
+                            </span>
+                            <span class="seta-chip seta-chip--primary">
+                                <span class="glyphicon glyphicon-star"></span>热度 / <span th:text="${p['hotness']}"></span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </th:block>
+        </th:block>
+
+        <!-- ======================= 教师：我的作业帖 ======================= -->
+        <th:block th:if="${identity == 'teacher'}">
+            <th:block th:each="p : ${posts}">
+                <div class="seta-section" th:if="${p['showHeader']}">
+                    <div>
+                        <span class="seta-section__eyebrow">Course</span>
+                        <h3 class="seta-section__title" th:text="${p['header']}"></h3>
+                    </div>
+                </div>
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title" th:text="${p['title']}"></h3>
+                        <div class="seta-flex">
+                            <a class="seta-act seta-act--danger"
+                               th:href="'delete?delType=post&entry=homework&id='+${p['post_id']}+'&back=myposts'"
+                               onclick="return confirm('确定要删除这条帖子吗？删除后不可恢复。');">
+                                <span class="glyphicon glyphicon-trash"></span>删除
+                            </a>
+                            <a class="seta-act" th:href="'detail?type=homework&post_id='+${p['post_id']}">
+                                <span class="glyphicon glyphicon-chevron-right"></span>查看详情
+                            </a>
+                        </div>
+                    </div>
+                    <div class="seta-card__body">
+                        <p class="seta-prose" th:text="${p['content']}"></p>
+                        <div class="seta-flex">
+                            <span class="seta-chip">
+                                <span class="glyphicon glyphicon-book"></span>所属课程 / <span th:text="${p['courseName']}"></span>
+                            </span>
+                            <span class="seta-chip">
+                                <span class="glyphicon glyphicon-time"></span>发表于 <span th:text="${p['postDateStr']}"></span>
+                            </span>
+                            <span class="seta-chip seta-chip--primary">
+                                <span class="glyphicon glyphicon-star"></span>热度 / <span th:text="${p['hotness']}"></span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </th:block>
+        </th:block>
+
+        <!-- ======================= 空状态 ======================= -->
+        <div class="seta-empty" th:if="${#lists.isEmpty(posts)}">
+            <div class="seta-empty__icon"><span class="glyphicon glyphicon-inbox"></span></div>
+            <div class="seta-empty__title">还没有发表过帖子</div>
+            <p class="seta-mb-0">回到论坛首页，在小组讨论或作业问答板块发起第一个话题。</p>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <div class="footer-brand">软件工程教学辅助系统</div>
+                <p>
+                    成员组成: 崔杰伦/刘志波/段美卉/朱梓琪/于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+</body>
+</html>

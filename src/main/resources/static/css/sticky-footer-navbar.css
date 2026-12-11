@@ -1,0 +1,22 @@
+/* Sticky footer styles — 与 seta-theme.css 配套
+   --------------------------------------------------
+   页脚不再使用 position:absolute，改由 body 的 flex 布局把页脚压到底部，
+   避免长页面被页脚遮挡、短页面页脚悬空。
+   引入页面：目前仅 static/index.html 在 seta-theme.css 之后引入（其余页面的
+   body{display:flex;flex-direction:column} 与 .footer 由 seta-theme.css 提供）；
+   只作用于 html/body/.footer 三个选择器，不含任何 JS、接口或跳转逻辑。 */
+html {
+  position: relative;
+  min-height: 100%;
+}
+
+body {
+  /* flex 布局见 seta-theme.css；这里仅做兜底 */
+  margin-bottom: 0;
+  margin-top: 0;
+}
+
+.footer {
+  width: 100%;
+  background-color: #0b1224;
+}

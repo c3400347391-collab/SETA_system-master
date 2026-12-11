@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/common/login.html（“请先登录”过渡页，无表单）
+  功能：旧登录地址的兼容落地页——<meta http-equiv="refresh" content="0; url=/common/login/login.html">
+        立即跳转，同时页面底部脚本 600ms 后 location.replace 再跳一次（双保险）；
+        页面只展示提示文案与两个手动入口，避免刷新太慢时用户无从操作。
+  接口：无（纯静态跳转页，不调用任何后端端点、不读 session）
+  跳转：自动 → /common/login/login.html（登录页）
+        按钮「立即前往登录」→ /common/login/login.html
+        「去注册」→ /common/register/register.html
+  后端：无（静态资源；真正的登录校验在 LoginController#login）
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="0; url=/common/login/login.html">
+    <title>正在跳转到登录页 · 软件工程教学辅助系统</title>
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+</head>
+<body class="seta-auth">
+<div class="auth-main">
+    <div class="auth-card seta-text-center">
+        <h1 class="auth-card__title">请先登录</h1>
+        <p class="auth-card__desc">正在跳转到登录页面……</p>
+        <a class="btn btn-primary btn-block" href="/common/login/login.html">立即前往登录</a>
+        <div class="auth-card__links">
+            <span>还没有账号？</span>
+            <a href="/common/register/register.html">去注册</a>
+        </div>
+    </div>
+</div>
+<script>
+    window.setTimeout(function () { location.replace('/common/login/login.html'); }, 600);
+</script>
+</body>
+</html>

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/admin/admin_teacher_detail?id1=tid（教师详情，模板 admin/admin_teacher_detail.html）
+  角色：管理员；AdminPageUtil.logged 校验，未登录 302 → /admin/index
+  功能：上半部分“任课班级”表格（课程名称/教师姓名/上课时间/上课地点/教室容量），
+        每行可“导入选课名单”或“删除”该班级；
+        下半部分“教师档案”定义列表（职称/学历/研究方向/教学质量评价/科研成果/教学风格/出版书籍/荣誉/寄语）。
+  接口：GET /admin/admin_teacher_detail?id1=tid                     页面数据（class+course+teacher）
+        GET /admin/admin_teacher_student_insert?id1=tid&id2=clid     行内“导入选课名单”
+        GET /admin/admin_teacher_class_delete?id1=tid&id2=clid       行内“删除”班级
+  跳转：导入 → admin_teacher_student_insert.html；删除后由后端 alert('删除成功') 跳回本页；
+        “返回教师列表” → admin_teacher；面包屑 → admin_main / admin_teacher
+  后端：AdminTeacherController#detail/#studentInsertPage/#classDelete
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <!-- 管理端导航窄屏折叠规则（由片段统一提供） -->
+    <th:block th:replace="admin/fragments :: navbarStyle"></th:block>
+    <title>教师详情 · 软件工程教学辅助系统</title>
+</head>
+
+<body th:with="setaActive='teacher'">
+    <nav th:replace="admin/fragments :: navbar"></nav>
+
+    <main class="seta-main">
+        <div class="container">
+            <ul class="breadcrumb">
+                <li><a href="admin_main">管理后台</a></li>
+                <li><a href="admin_teacher">教师管理</a></li>
+                <li class="active">教师详情</li>
+            </ul>
+
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Teacher Detail</span>
+                    <h2 class="seta-section__title">教师详情</h2>
+                    <p class="seta-section__desc">查看该教师的任课班级与个人档案信息。</p>
+                </div>
+            </div>
+
+            <!-- 任课班级 -->
+            <div class="seta-card seta-card--flush">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-list" aria-hidden="true"></span>任课班级</h3>
+                    <span class="seta-chip seta-chip--primary" th:text="|共 ${#lists.size(classes)} 个班级|">共 0 个班级</span>
+                </div>
+                <div class="seta-card__body">
+                    <div class="table-responsive">
+                        <table class="table table-hover" th:if="${not #lists.isEmpty(classes)}">
+                            <thead>
+                                <tr>
+                                    <th>编号</th>
+                                    <th>课程名称</th>
+                                    <th>教师姓名</th>
+                                    <th>上课时间</th>
+                                    <th>上课地点</th>
+                                    <th>教室容量</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr th:each="cl, st : ${classes}">
+                                    <td th:text="${st.count}">1</td>
+                                    <td th:text="${cl['coname']}"></td>
+                                    <td th:text="${cl['name']}"></td>
+                                    <td th:text="${cl['cltime']}"></td>
+                                    <td th:text="${cl['place']}"></td>
+                                    <td th:text="${cl['student_num']}"></td>
+                                    <td>
+                                        <a class="seta-act" th:href="'admin_teacher_student_insert?id1=' + ${tid} + '&id2=' + ${cl['clid']}">
+                                            <span class="glyphicon glyphicon-upload" aria-hidden="true"></span>导入选课名单
+                                        </a>
+                                        <a class="seta-act seta-act--danger" th:href="'admin_teacher_class_delete?id1=' + ${tid} + '&id2=' + ${cl['clid']}">
+                                            <span class="glyphicon glyphicon-trash" aria-hidden="true"></span>删除
+                                        </a>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 教师档案 -->
+            <div class="seta-card">
+                <div class="seta-card__head">
+                    <h3 class="seta-card__title"><span class="glyphicon glyphicon-education" aria-hidden="true"></span>教师档案</h3>
+                </div>
+                <div class="seta-card__body">
+                    <dl class="dl-horizontal seta-mb-0" th:if="${detail != null}">
+                        <dt>职称</dt><dd th:text="${detail['position']}"></dd>
+                        <dt>学历</dt><dd th:text="${detail['education']}"></dd>
+                        <dt>研究方向</dt><dd th:text="${detail['direction']}"></dd>
+                        <dt>教学质量评价</dt><dd th:text="${detail['past_evaluation']}"></dd>
+                        <dt>教学科研成果</dt><dd th:text="${detail['desc_achive']}"></dd>
+                        <dt>教学风格</dt><dd th:text="${detail['desc_teach_type']}"></dd>
+                        <dt>出版书籍</dt><dd th:text="${detail['desc_publish']}"></dd>
+                        <dt>所获荣誉</dt><dd th:text="${detail['desc_honor']}"></dd>
+                        <dt>教师寄语</dt><dd th:text="${detail['desc_more']}"></dd>
+                    </dl>
+                </div>
+                <div class="seta-card__foot">
+                    <a class="btn btn-default" href="admin_teacher">返回教师列表</a>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div th:replace="admin/fragments :: footer"></div>
+
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

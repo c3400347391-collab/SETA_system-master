@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/common/infoModify/student_info_modify.html（学生端“个人中心 / 个人信息”）
+  角色：仅学生（session.userType=student）。入口：student/Course_list.html 顶部导航“个人中心”；
+        未登录访问时 get_student_info 返回 code=1，页面 alert“获取信息失败！”。
+  功能：回填并修改当前登录学生的资料——用户名只读、姓名、性别、学院、专业、手机、邮箱；
+        手机/邮箱默认 disabled，需点“解除手机绑定 / 解除邮箱绑定”后才可编辑，
+        填写短信/邮件验证码并通过校验后才能随表单一起保存。
+  接口：POST get_student_info      页面 $(document).ready 拉取资料（空 JSON 体）
+        POST student_info_modify   “确认修改”按钮 #submitInfo → submitInfo() 保存
+        POST verify_username       #username 输入时校验（仅回显提示，不阻断保存）
+        POST send_message / verify_phone   换绑手机：发码 #sendMessage、校码 #phoneCode
+        POST send_mail    / verify_mail    换绑邮箱：发码 #sendMail、校码 #mailCode
+  跳转：保存成功 alert 后 → ../../student/Course_list.html；保存失败仅 alert
+        导航 → ../messageManagement/message_manage.html、../../BBS/login、
+               ../../logout/logout；左下角“返回主页”由 seta-ui.js 指向 /home
+  后端：InfoModifyController#getStudentInfo / #studentInfoModify / #verifyUsername /
+        #sendMessage / #verifyPhone / #sendMail / #verifyMail（验证码逻辑在 VerifyCodeService）
+  数据：student（用户名）、student_info（姓名/性别/学院/专业/手机/邮箱，按 sid 对应）
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>个人信息 · 软件工程教学辅助系统</title>
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+<script type="text/javascript">
+
+        var count=120;
+        var codeLength=6;
+        var phone_en=true;
+        var phone_changed=false;
+        var mail_changed=false;
+        var mail_en=true;
+        var phone="";
+        var mail="";
+
+        function checkSubmitEmail() {
+            if ($("#mail").val() == "") {
+                alert("邮箱不能为空!");
+                $("#mail").focus();
+                return false;
+            }
+            if (!$("#mail").val().match(/^\w+((-\w+)|(\.\w+))*\@[A-Za-z0-9]+((\.|-)[A-Za-z0-9]+)*\.[A-Za-z0-9]+$/)) {
+                alert("邮箱格式不正确");
+                $("#email").focus();
+                return false;
+            }
+            return true;
+        }
+
+        function checkSubmitMobil() {
+            if ($("#phone").val() == "") {
+                alert("手机号码不能为空！");
+                $("#phone").focus();
+                return false;
+            }
+
+            if (!$("#phone").val().match(/^(((13[0-9]{1})|(15[0-9]{1})|(17[0-9]{1})|(18[0-9]{1}))+\d{8})$/)) {
+                alert("手机号码格式不正确！");
+                $("#phone").focus();
+                return false;
+            }
+            return true;
+        }
+
+        function sendMessage(){
+            if(!checkSubmitMobil()){
+                return;
+            }
+
+            var InterValObj;
+            var timeCounter;
+            timeCounter = count;
+            var buttonName = "#sendMessage";
+            var phone = $("#phone").val();
+            var url = "send_message";
+            var data = {};
+            data.phone = phone;
+            console.log(data);
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data){
+                    $("#sendMessage").attr("disabled", true);
+                    $("#sendMessage").text(timeCounter + "秒后重新发送");
+                    InterValObj = window.setInterval(function () {
+                        if (timeCounter == 0) {
+                            window.clearInterval(InterValObj);
+                            $("#sendMessage").removeAttr("disabled");//启用按钮
+                            $("#sendMessage").text("重新发送验证码");
+                        }
+                        else {
+                            timeCounter--;
+                            $("#sendMessage").text(timeCounter + "秒后重新发送");
+                        }
+                    }, 1000);
+                },
+                error: function (data) {
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        function sendMail(){
+            if(!checkSubmitEmail()){
+                return;
+            }
+
+            var InterValObj;
+            var timeCounter;
+            var mailCode="";
+            timeCounter = count;
+            var mail = '<'+$("#mail").val()+'>';
+            if ($("#mail").val() != "") {
+                for (var i = 0; i < codeLength; i++) {
+                    mailCode += parseInt(Math.random() * 9).toString();
+                }
+            }
+            var url = "send_mail";
+            var data = {};
+            data.subject = "包头师范学院软件工程课程网站邮件验证";
+            data.body = mailCode;
+            data.mail = mail;
+            console.log(data);
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    $("#sendMail").attr("disabled", true);
+                    $("#sendMail").text(timeCounter + "秒后重新发送");
+                    InterValObj = window.setInterval(function(){
+                        if(timeCounter == 0){
+                            window.clearInterval(InterValObj);
+                            $("#sendMail").removeAttr("disabled");//启用按钮
+                            $("#sendMail").text("重新发送邮件");
+                        }
+                        else {
+                            timeCounter--;
+                            $("#sendMail").text(timeCounter + "秒后重新发送");
+                        }
+                    }, 1000);
+                },
+                error: function (data) {
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        function verifyPhone(){
+            if($("#phone").val()==""||$("#phoneCode").val()==""){
+                $("#phoneResult").text("");
+                return;
+            }
+
+            var phoneCode = $("#phoneCode").val();
+            var phone = $("#phone").val();
+            if (phoneCode.length < 4) {
+                $("#phoneResult").text("");
+                return;
+            }
+
+            var url = "verify_phone";
+            var data = {};
+            data.phone = phone;
+            data.phoneCode = phoneCode;
+            console.log(data);
+
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        phone_en=true;
+                        $("#phoneResult").text("验证成功");
+                        $("#phoneResult").css("color", "color:#28FF28;");
+                    } else {
+                        phone_en=false;
+                        $("#phoneResult").text("验证失败");
+                        $("#phoneResult").css("color", "color:#FF0000;");
+                    }
+                },
+                error: function (data) {
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        function verifyMail(){
+            if($("#mail").val()==""||$("#mailCode").val()==""){
+                $("#mailResult").text("");
+                return;
+            }
+
+            var mailCode = $("#mailCode").val();
+            var mail = $("#mail").val();
+            if (mailCode.length < 6) {
+                $("#mailResult").text("");
+                return;
+            }
+
+            var url = "verify_mail";
+            var data = {};
+            data.mailCode = mailCode;
+            console.log(data);
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        mail_en=true;
+                        $("#mailResult").text("验证成功");
+                        $("#mailResult").css("color", "color:#28FF28;");
+                    } else {
+                        mail_en=false;
+                        $("#mailResult").text("验证失败");
+                        $("#mailResult").css("color", "color:#FF0000;");
+                    }
+                },
+                error: function (data) {
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        function verifyUsername(){
+            $("#usernameResult").text("");
+
+            var username = $("#username").val();
+
+            var url = "verify_username";
+            var data = {};
+            data.username = username;
+            console.log(data);
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        username_en=true;
+                        $("#usernameResult").text("合法用户名");
+                        $("#usernameResult").css("color", "color:#28FF28;");
+                    } else {
+                        username_en=false;
+                        $("#usernameResult").text("不存在该用户名");
+                        $("#usernameResult").css("color", "color:#FF0000;");
+                    }
+                },
+                error: function (data) {
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        function submitInfo(){
+            if($("#name").val()==""){
+                alert("请输入您的姓名！");
+                return;
+            }
+
+            if($("#college").val()==""){
+                alert("请输入您所在的学院！");
+                return;
+            }
+
+            if($("#major").val()==""){
+                alert("请输入您主修的专业！");
+                return;
+            }
+
+            if(!phone_en){
+                alert("请正确输入新的手机号码与验证码！");
+                return;
+            }
+
+            if(phone_changed){
+                if($.cookie('phone')!=$("#phone").val){
+                    alert("请正确输入您的手机号码！");
+                    return;
+                }
+            }
+
+            if(!mail_en){
+                alert("请正确输入邮箱验证码！");
+                return;
+            }
+
+            if(mail_changed) {
+                if ($.cookie('mail') != $("#mail").val) {
+                    alert("请正确输入您的邮箱！");
+                    return;
+                }
+            }
+
+
+            var data = {};
+            data.username=$("#username").val();
+            data.name=$("#name").val();
+            data.gender= $('input[name="gender"]:checked').val();
+            data.college=$("#college").val();
+            data.major=$("#major").val();
+            data.phone=$("#phone").val();
+            data.mail=$("#mail").val();
+
+            var url="student_info_modify";
+            console.log(data);
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        alert("修改成功！");
+                        window.location.href = "../../student/Course_list.html";
+                    } else {
+                        alert("修改失败！");
+                    }
+                },
+                error: function (data) {
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        $(document).ready(function() {
+            var data={};
+            console.log(data);
+            var url="get_student_info";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if(data.code==200) {
+                        $("#username").val(data.username);
+                        $("#username").attr("disabled","true");
+                        $("#name").val(data.name);
+                        $("input[type='radio'][value='"+data.gender+"']").attr("checked",true);
+                        $("#college").val(data.college);
+                        $("#major").val(data.major);
+                        $("#phone").val(data.phone);
+                        $("#mail").val(data.mail);
+                        $("#phone").attr("disabled","true");
+                        $("#mail").attr("disabled","true");
+                        $("#phoneCode").attr("disabled","true");
+                        $("#mailCode").attr("disabled","true");
+                        $("#sendMessage").attr("disabled","true");
+                        $("#sendMail").attr("disabled","true");
+                    }
+                    else{
+                        alert("获取信息失败！");
+                    }
+                },
+                erro:function(data){
+                    alert("ajax传输失败！");
+                }
+            });
+        })
+
+        function rmPhoneBind(){
+            if($("#rmPhoneBind").val()=="a") {
+                phone_en = false;
+                phone_changed = true;
+                $("#phone").removeAttr('disabled');
+                $("#phoneCode").removeAttr('disabled');
+                $("#sendMessage").removeAttr('disabled');
+                phone=$("#phone").val();
+                $("#rmPhoneBind").text("取消重新绑定");
+                $("#rmPhoneBind").val("d");
+            }
+            else{
+                phone_en = true;
+                phone_changed = false;
+                $("#phone").attr('disabled',true);
+                $("#phoneCode").attr('disabled',true);
+                $("#sendMessage").attr('disabled',true);
+                $("#phone").val(phone);
+                $("#rmPhoneBind").text("解除手机绑定");
+                $("#rmPhoneBind").val("a");
+            }
+        }
+
+        function rmMailBind(){
+            if($("#rmMailBind").val()=="a") {
+                mail_en = false;
+                mail_changed = true;
+                $("#mail").removeAttr('disabled');
+                $("#mailCode").removeAttr('disabled');
+                $("#sendMail").removeAttr('disabled');
+                mail=$("#mail").val();
+                $("#rmMailBind").text("取消重新绑定");
+                $("#rmMailBind").val("d");
+            }
+            else{
+                mail_en = true;
+                mail_changed = false;
+                $("#mail").attr('disabled',true);
+                $("#mailCode").attr('disabled',true);
+                $("#sendMail").attr('disabled',true);
+                $("#mail").val(mail);
+                $("#rmMailBind").text("解除邮箱绑定");
+                $("#rmMailBind").val("a");
+            }
+        }
+
+
+        $(function() {
+            $("#rmPhoneBind").on("click", function () {
+                rmPhoneBind();
+            });
+        });
+
+        $(function(){
+            $("#rmMailBind").on("click",function(){
+                rmMailBind();
+            })
+        });
+
+
+        $(function() {
+            $("#sendMessage").on("click", function () {
+                sendMessage();
+            });
+        });
+
+        $(function(){
+            $("#sendMail").on("click",function(){
+                sendMail();
+            })
+        });
+
+        $(document).ready(function() {
+            $("#phoneCode").on("input propertychange", function () {
+                verifyPhone();
+            });
+        });
+
+        $(document).ready(function() {
+            $("#mailCode").on("input propertychange", function () {
+                verifyMail();
+            });
+        });
+
+
+
+        $(document).ready(function() {
+            $("#username").on("input propertychange", function () {
+                verifyUsername();
+            });
+        });
+
+        $(function(){
+            $("#submitInfo").on("click",function(){
+                submitInfo();
+            });
+        });
+    </script>
+</head>
+<body>
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="../../student/Course_list.html" onclick="goto_index()">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li>
+                    <a href="../../student/Course_list.html">
+                        <span class="glyphicon glyphicon-home" aria-hidden="true"></span>首页
+                    </a>
+                </li>
+                <li>
+                    <a href="../messageManagement/message_manage.html">
+                        <span class="glyphicon glyphicon-envelope" aria-hidden="true"></span>私信
+                    </a>
+                </li>
+                <li>
+                    <a href="../../BBS/login">
+                        <span class="glyphicon glyphicon-comment" aria-hidden="true"></span>论坛
+                    </a>
+                </li>
+                <li class="active">
+                    <a href="../infoModify/student_info_modify.html">
+                        <span class="glyphicon glyphicon-user" aria-hidden="true"></span>个人中心
+                    </a>
+                </li>
+                <li>
+                    <a href="../../logout/logout">
+                        <span class="glyphicon glyphicon-off" aria-hidden="true"></span>登出
+                    </a>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container">
+        <ul class="breadcrumb">
+            <li><a href="../../student/Course_list.html">首页</a></li>
+            <li><a href="../infoModify/student_info_modify.html">个人中心</a></li>
+            <li class="active">个人信息</li>
+        </ul>
+
+        <div class="row">
+            <!-- 左侧：个人信息摘要 -->
+            <div class="col-md-4 col-lg-3">
+                <div class="seta-card">
+                    <div class="seta-card__body">
+                        <div class="seta-text-center">
+                            <span class="seta-avatar seta-avatar--lg">学</span>
+                            <h2 class="h4 seta-mt-0">我的信息</h2>
+                            <div class="profile-card__role">学生 · 本科生</div>
+                        </div>
+                        <ul class="seta-list">
+                            <li>
+                                <span class="seta-list__icon"><span class="glyphicon glyphicon-user"
+                                                                  aria-hidden="true"></span></span>
+                                <div class="seta-grow">
+                                    <div class="seta-tiny seta-muted">当前身份</div>
+                                    <div>学生</div>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="seta-list__icon"><span class="glyphicon glyphicon-lock"
+                                                                  aria-hidden="true"></span></span>
+                                <div class="seta-grow">
+                                    <div class="seta-tiny seta-muted">账号与安全</div>
+                                    <div>手机与邮箱可自助换绑</div>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="seta-list__icon"><span class="glyphicon glyphicon-info-sign"
+                                                                  aria-hidden="true"></span></span>
+                                <div class="seta-grow">
+                                    <div class="seta-tiny seta-muted">修改提示</div>
+                                    <div>带验证码的字段需先解除绑定</div>
+                                </div>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧：表单 -->
+            <div class="col-md-8 col-lg-9">
+                <form class="seta-card" role="form">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title">
+                            <span class="glyphicon glyphicon-user" aria-hidden="true"></span>基本信息
+                        </h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <div class="form-group">
+                            <label for="username">用户名</label>
+                            <input type="text" class="form-control" id="username">
+                            <span class="help-block" id="usernameResult"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="name">姓名</label>
+                            <input type="text" class="form-control" id="name">
+                        </div>
+
+                        <div class="form-group">
+                            <label>性别</label>
+                            <div class="seta-choice-group">
+                                <label class="seta-choice">
+                                    <input type="radio" name="gender" value="male" checked>
+                                    <span class="seta-choice__dot"></span>男
+                                </label>
+                                <label class="seta-choice">
+                                    <input type="radio" name="gender" value="female">
+                                    <span class="seta-choice__dot"></span>女
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="college">学院</label>
+                            <input type="text" class="form-control" id="college">
+                        </div>
+
+                        <div class="form-group">
+                            <label for="major">专业</label>
+                            <input type="text" class="form-control" id="major">
+                        </div>
+
+                        <h2 class="seta-chip seta-chip--primary">
+                            <span class="glyphicon glyphicon-lock" aria-hidden="true"></span>联系方式
+                        </h2>
+
+                        <div class="form-group">
+                            <label for="phone">手机号码</label>
+                            <div class="seta-flex">
+                                <input type="text" class="form-control seta-grow" id="phone">
+                                <button type="button" id="rmPhoneBind" class="btn btn-default" value="a">解除手机绑定</button>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="phoneCode">短信验证码</label>
+                            <div class="seta-flex">
+                                <input type="text" class="form-control seta-grow" id="phoneCode">
+                                <button type="button" id="sendMessage" class="btn btn-default">发送短信验证码</button>
+                            </div>
+                            <span class="help-block" id="phoneResult"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="mail">个人邮箱</label>
+                            <div class="seta-flex">
+                                <input type="text" class="form-control seta-grow" id="mail">
+                                <button type="button" id="rmMailBind" class="btn btn-default" value="a">解除邮箱绑定</button>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="mailCode">邮件验证码</label>
+                            <div class="seta-flex">
+                                <input type="text" class="form-control seta-grow" id="mailCode">
+                                <button type="button" id="sendMail" class="btn btn-default">发送验证邮件</button>
+                            </div>
+                            <span class="help-block" id="mailResult"></span>
+                        </div>
+                    </div>
+                    <div class="seta-card__foot">
+                        <button type="button" class="btn btn-primary" id="submitInfo">确认修改</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</main>
+
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <h4>软件工程教学辅助系统</h4>
+                <p>
+                    成员组成: 崔杰伦/刘志波/段美卉/朱梓琪/于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+</body>
+</html>

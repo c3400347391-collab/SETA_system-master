@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/BBS/login.html（论坛登录跳转兜底页，静态资源 static/BBS/login.html，不经 Thymeleaf 渲染）
+  角色：未登录或论坛会话过期的访客；也是 BBS/detail 未登录分支 alert 后跳转的落点
+  功能：本身没有账号密码表单，只做二次跳转：<meta http-equiv="refresh"> 立即跳 /BBS/login，
+        JS 600ms 后再 location.replace 一次；“立即前往登录”按钮手工跳同一地址；
+        “返回主站登录”回 /common/login/login.html。
+  接口：GET /BBS/login（唯一的跳转目标，BbsLoginController#login：主站已登录则写 BBS 会话并进 index，
+        否则 alert('请先登录') 回 ../common/login.html）
+  跳转：本页 → /BBS/login →（成功）index 即 /BBS/index；（失败）/common/login.html
+  后端：无（静态文件）；对应后端入口 BbsLoginController#login
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="refresh" content="0; url=/BBS/login">
+    <title>正在跳转到论坛登录 · 软件工程教学辅助系统</title>
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+</head>
+<body class="seta-auth">
+<div class="auth-main">
+    <div class="auth-card seta-text-center">
+        <h1 class="auth-card__title">请先登录论坛</h1>
+        <p class="auth-card__desc">正在为你跳转到论坛登录……</p>
+        <a class="btn btn-primary btn-block" href="/BBS/login">立即前往登录</a>
+        <div class="auth-card__links">
+            <span>或者</span>
+            <a href="/common/login/login.html">返回主站登录</a>
+        </div>
+    </div>
+</div>
+<script>
+    window.setTimeout(function () { location.replace('/BBS/login'); }, 600);
+</script>
+</body>
+</html>

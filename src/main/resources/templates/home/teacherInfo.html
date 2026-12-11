@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<!-- 页面：teacherInfo（游客浏览教师详情 + 游客留言弹窗） -->
+<!--
+  ==========================================================================
+  页面：templates/home/teacherInfo.html（服务端模板，访问路径 GET /teacherInfo?name=教师名）
+  角色：未登录游客（无需会话）
+  功能：展示单个教师资料——姓名、职称、学院/系所/学历/邮箱徽标、研究方向、学术成果、
+        教学评价、教学风格、荣誉奖励、论文与著作、更多信息，以及右侧人物卡、
+        基本信息表、联系方式；顶部提供“游客留言”弹窗与返回首页/浏览课程入口。
+  接口：GET  /teacherInfo  教师详情（teacher.name 精确匹配；查不到时回落查询
+                               teacher_intro.name，仍无记录则各字段为空串）
+        POST /leaveMessage “游客留言”弹窗表单（#leaveMessage，字段 email、message_text）
+  跳转：品牌/面包屑“首页” → index.html；面包屑“教师介绍” → index.html#seta-teachers
+        右栏“浏览课程” → index.html#seta-courses；“返回首页” → index.html
+        导航“登录系统” → /common/login/login.html
+        留言提交后由后端 alert 后 history.go(-1) 回到本页
+  后端：com.seta.home.HomePageController#teacherInfo（teacher / teacher_intro → model.teacher）
+        com.seta.home.HomePageController#leaveMessage（passby_message）
+  入口：当前 static/index.html 的“授课教师”卡片指向学院官网外部链接，页面内暂无
+        teacherInfo?name= 的链接，本页只能通过地址栏/外部链接访问
+  数据表：teacher（登录账号资料，gender='M' 显示“男”）、teacher_intro（首页展示资料）、passby_message
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <meta charset="UTF-8">
+    <title>教师信息 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+    <script type="text/javascript">
+        $(document).ready(function(){
+            $("#sendMessage").click(function(){
+                $('#leaveMessage').submit();
+                return false;
+            });
+        });
+    </script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="index.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li>
+                    <a id="modal-365839" href="#modal-container-365839" role="button" data-toggle="modal">
+                        <span class="glyphicon glyphicon-envelope"></span>游客留言
+                    </a>
+                </li>
+                <li>
+                    <a href="/common/login/login.html"><span class="glyphicon glyphicon-user"></span>登录系统</a>
+                </li>
+                <li class="dropdown">
+                    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button"
+                       aria-haspopup="true" aria-expanded="false">
+                        <span class="glyphicon glyphicon-th-large"></span>系统相关<strong class="caret"></strong>
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li><a href="index.html#seta-courses">课程介绍</a></li>
+                        <li><a href="index.html#seta-teachers">教师介绍</a></li>
+                        <li class="divider"></li>
+                        <li><a href="common/passwordModify/find_pwd.html">找回密码</a></li>
+                    </ul>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<!-- ======================= 深色页头 ======================= -->
+<header class="seta-hero seta-hero--compact">
+    <div class="container">
+        <ul class="breadcrumb">
+            <li><a href="index.html">首页</a></li>
+            <li><a href="index.html#seta-teachers">教师介绍</a></li>
+            <li class="active" th:text="${#strings.isEmpty(teacher['name']) ? '教师信息' : teacher['name']}"></li>
+        </ul>
+        <span class="seta-hero__eyebrow">Teacher Profile</span>
+        <h1 th:text="${#strings.isEmpty(teacher['name']) ? '教师信息' : teacher['name']}"></h1>
+        <p class="seta-hero__lead"
+           th:text="${#strings.isEmpty(teacher['position']) ? '包头师范学院信息科学与技术学院 · 授课教师' : teacher['position']}"></p>
+        <ul class="seta-hero__points">
+            <li th:if="${!#strings.isEmpty(teacher['college'])}">
+                <span class="glyphicon glyphicon-globe"></span><span th:text="${teacher['college']}"></span>
+            </li>
+            <li th:if="${!#strings.isEmpty(teacher['department'])}">
+                <span class="glyphicon glyphicon-th-large"></span><span th:text="${teacher['department']}"></span>
+            </li>
+            <li th:if="${!#strings.isEmpty(teacher['education'])}">
+                <span class="glyphicon glyphicon-education"></span><span th:text="${teacher['education']}"></span>
+            </li>
+            <li th:if="${!#strings.isEmpty(teacher['email'])}">
+                <span class="glyphicon glyphicon-envelope"></span><span th:text="${teacher['email']}"></span>
+            </li>
+        </ul>
+    </div>
+</header>
+
+<main class="seta-main">
+    <div class="container">
+        <div class="row">
+
+            <!-- ======================= 左：介绍内容 ======================= -->
+            <div class="col-md-8">
+
+                <div class="seta-card" th:if="${!#strings.isEmpty(teacher['direction'])}">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-globe"></span>研究方向</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <div class="seta-prose seta-prose--pre" th:text="${teacher['direction']}"></div>
+                    </div>
+                </div>
+
+                <div class="seta-card" th:if="${!#strings.isEmpty(teacher['desc_achive'])}">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-star"></span>学术成果</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <div class="seta-prose seta-prose--pre" th:text="${teacher['desc_achive']}"></div>
+                    </div>
+                </div>
+
+                <div class="seta-card" th:if="${!#strings.isEmpty(teacher['past_evaluation'])}">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-comment"></span>教学评价</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <div class="seta-prose seta-prose--pre" th:text="${teacher['past_evaluation']}"></div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6" th:if="${!#strings.isEmpty(teacher['desc_teach_type'])}">
+                        <div class="seta-card">
+                            <div class="seta-card__head">
+                                <h3 class="seta-card__title"><span class="glyphicon glyphicon-education"></span>教学风格</h3>
+                            </div>
+                            <div class="seta-card__body">
+                                <div class="seta-prose seta-prose--pre" th:text="${teacher['desc_teach_type']}"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6" th:if="${!#strings.isEmpty(teacher['desc_honor'])}">
+                        <div class="seta-card">
+                            <div class="seta-card__head">
+                                <h3 class="seta-card__title"><span class="glyphicon glyphicon-star"></span>荣誉奖励</h3>
+                            </div>
+                            <div class="seta-card__body">
+                                <div class="seta-prose seta-prose--pre" th:text="${teacher['desc_honor']}"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="seta-card" th:if="${!#strings.isEmpty(teacher['desc_publish'])}">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-file"></span>论文与著作</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <div class="seta-prose seta-prose--pre" th:text="${teacher['desc_publish']}"></div>
+                    </div>
+                </div>
+
+                <div class="seta-card" th:if="${!#strings.isEmpty(teacher['desc_more'])}">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-info-sign"></span>更多信息</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <div class="seta-prose seta-prose--pre" th:text="${teacher['desc_more']}"></div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- ======================= 右：人物卡 + 基本信息 ======================= -->
+            <div class="col-md-4">
+
+                <div class="seta-card">
+                    <div class="seta-card__body seta-text-center">
+                        <span class="seta-avatar seta-avatar--lg"
+                              th:text="${#strings.isEmpty(teacher['name']) ? '师' : #strings.substring(teacher['name'],0,1)}"></span>
+                        <h3 class="seta-mt-0"
+                            th:text="${#strings.isEmpty(teacher['name']) ? '教师' : teacher['name']}"></h3>
+                        <div class="profile-card__role"
+                             th:text="${#strings.isEmpty(teacher['position']) ? '授课教师' : teacher['position']}"></div>
+                    </div>
+                </div>
+
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-th-large"></span>基本信息</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <dl class="seta-dl">
+                            <dt>性别</dt>
+                            <dd th:text="${#strings.isEmpty(teacher['gender']) ? '—' : teacher['gender']}"></dd>
+                            <dt>学院</dt>
+                            <dd th:text="${#strings.isEmpty(teacher['college']) ? '—' : teacher['college']}"></dd>
+                            <dt>系所</dt>
+                            <dd th:text="${#strings.isEmpty(teacher['department']) ? '—' : teacher['department']}"></dd>
+                            <dt>职称</dt>
+                            <dd th:text="${#strings.isEmpty(teacher['position']) ? '—' : teacher['position']}"></dd>
+                            <dt>学历</dt>
+                            <dd th:text="${#strings.isEmpty(teacher['education']) ? '—' : teacher['education']}"></dd>
+                        </dl>
+                    </div>
+                </div>
+
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-envelope"></span>联系方式</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <dl class="seta-dl">
+                            <dt>邮箱</dt>
+                            <dd th:text="${#strings.isEmpty(teacher['email']) ? '—' : teacher['email']}"></dd>
+                            <dt>电话</dt>
+                            <dd th:text="${#strings.isEmpty(teacher['phone']) ? '—' : teacher['phone']}"></dd>
+                        </dl>
+                    </div>
+                </div>
+
+                <div class="seta-card seta-card--tint">
+                    <div class="seta-card__body">
+                        <h4 class="seta-mt-0">回到课程</h4>
+                        <p class="seta-muted seta-tiny">查看课程通知、教学资料与作业安排。</p>
+                        <a class="btn btn-primary btn-block" href="index.html#seta-courses">
+                            <span class="glyphicon glyphicon-book"></span>浏览课程
+                        </a>
+                        <a class="btn btn-default btn-block" href="index.html">返回首页</a>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- ======================= 游客留言弹窗 ======================= -->
+<div class="modal fade" id="modal-container-365839" role="dialog" aria-labelledby="leave-message-label"
+     aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+                <h4 class="modal-title" id="leave-message-label">
+                    <span class="glyphicon glyphicon-envelope"></span>请留下你的建议
+                </h4>
+            </div>
+            <div class="modal-body">
+                <form id="leaveMessage" role="form" method="POST" action="/leaveMessage">
+                    <div class="form-group">
+                        <label for="message_text">留言内容</label>
+                        <textarea name="message_text" id="message_text" class="form-control" rows="6"
+                                  placeholder="课程建议、功能反馈、使用问题……都可以告诉我们"></textarea>
+                    </div>
+                    <div class="form-group seta-mb-0">
+                        <label for="email">邮箱</label>
+                        <input class="form-control" type="email" name="email" id="email"
+                               placeholder="留下邮箱，方便我们回复你">
+                        <span class="help-block">邮箱仅用于回复，不会公开显示。</span>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-primary" id="sendMessage">
+                    <span class="glyphicon glyphicon-send"></span>提交留言
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <div class="footer-brand">软件工程教学辅助系统</div>
+                <p>
+                    成员组成: 崔杰伦/刘志波/段美卉/朱梓琪/于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+</body>
+</html>

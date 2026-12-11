@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/admin/admin_teacher_student_insert?id1=tid&id2=clid（教师班级“导入选课名单”上传页）
+  角色：管理员；AdminPageUtil.logged 校验，未登录 302 → /admin/index；
+        进入本页时后端把 tid/clid 写入 session，下一步导入从中取值。
+  功能：选择含学号的名单文件（multipart，字段 file）并提交，系统按学号匹配学生后写入该班级的 attend 选课记录。
+  接口：POST /admin/admin_teacher_student_insert1（本页表单提交，文件字段 file）
+  跳转：提交结果由后端 alert('添加学生成功'/'Error!') 跳 admin_teacher_detail?id1=tid；
+        “返回教师列表” → admin_teacher；面包屑 → admin_main / admin_teacher
+  后端：AdminTeacherController#studentInsertPage/#studentInsert1、AdminExcelImportService#importAttendList
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <!-- 管理端导航窄屏折叠规则（由片段统一提供） -->
+    <th:block th:replace="admin/fragments :: navbarStyle"></th:block>
+    <title>导入选课名单 · 软件工程教学辅助系统</title>
+</head>
+
+<body th:with="setaActive='teacher'">
+    <nav th:replace="admin/fragments :: navbar"></nav>
+
+    <main class="seta-main">
+        <div class="container">
+            <ul class="breadcrumb">
+                <li><a href="admin_main">管理后台</a></li>
+                <li><a href="admin_teacher">教师管理</a></li>
+                <li class="active">导入选课名单</li>
+            </ul>
+
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Enrollment</span>
+                    <h2 class="seta-section__title">导入选课名单</h2>
+                    <p class="seta-section__desc">为该教师当前班级批量导入学生名单文件。</p>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-8">
+                    <div class="seta-card">
+                        <div class="seta-card__head">
+                            <h3 class="seta-card__title"><span class="glyphicon glyphicon-upload" aria-hidden="true"></span>名单文件</h3>
+                        </div>
+                        <form method="post" action="admin_teacher_student_insert1" role="form" enctype="multipart/form-data">
+                            <div class="seta-card__body">
+                                <div class="alert alert-info">
+                                    <span class="glyphicon glyphicon-info-sign" aria-hidden="true"></span>
+                                    请选择包含学生学号的名单文件后提交，系统会将名单导入到当前班级。
+                                </div>
+                                <div class="form-group seta-mb-0">
+                                    <label for="teacher-student-file">选择文件</label>
+                                    <input type="file" class="form-control" id="teacher-student-file" name="file">
+                                </div>
+                            </div>
+                            <div class="seta-card__foot">
+                                <a class="btn btn-default" href="admin_teacher">返回教师列表</a>
+                                <button type="submit" class="btn btn-primary" name="button" value="提交">
+                                    <span class="glyphicon glyphicon-ok" aria-hidden="true"></span>提交
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div th:replace="admin/fragments :: footer"></div>
+
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- SETA 教学辅助系统：Spring Boot 应用 -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.3.5</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.seta</groupId>
+    <artifactId>seta-java</artifactId>
+    <version>1.0.0</version>
+    <name>seta-java</name>
+    <description>SETA 教学辅助系统（Spring Boot 版）</description>
+
+    <properties>
+        <!-- Spring Boot 3.3.5 要求 JDK 17+，本项目按 Java 17 编译运行（target/ 下的 class 为 17） -->
+        <java.version>17</java.version>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+        <!-- 源码与 sql/*.sql、html 页面统一 UTF-8，避免中文在中文 Windows 下变乱码 -->
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- Web：内嵌 Tomcat + Spring MVC，承载全部 HTTP 接口 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- Thymeleaf：渲染服务端 HTML 页面（admin、BBS 等） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-thymeleaf</artifactId>
+        </dependency>
+
+        <!-- JDBC：使用 JdbcTemplate 访问数据库 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+
+        <!-- MySQL 驱动：版本由 spring-boot-starter-parent 统一管理；连接串见 application.yml -->
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Apache POI：实现 Excel 批量导入 -->
+        <!-- 实际使用方：AdminExcelImportService（/admin/admin_student_insert1 等学生批量导入）、
+             TimetableImporter（POST /timetable/import 课表文件导入） -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.2.5</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- 打成可执行 fat jar（target/seta-java-1.0.0.jar），内含 Tomcat 与全部依赖，
+                 部署时 java -jar seta-java-1.0.0.jar 即可，默认监听 application.yml 的 8080 端口 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

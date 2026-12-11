@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/common/messageManagement/forward_message.html?action=response|forward（发送 / 回复 / 转发私信）
+  角色：已登录的学生/教师/助教通用；发送人取 session(userID) 与 session(userType)。
+  功能：三种进入方式共用本页——
+          action=response（check_message.html“回复”打开）：按 URL 的 toid/tftype 反查对方用户名回填收件人，
+            身份下拉自动选中，标题填 "Re:"+原标题，正文预置 "Re:\r\n原文"；
+          action=forward（check_message.html“转发”打开）：标题填 "FWD:"+原标题，正文预置“下面是被转发的内容”；
+          无 action（message_manage.html“发送新消息”打开）：空白表单新建。
+        收件人输入或切换身份时实时校验收件人；点“发送”先校验收件人/标题/正文，再提交。
+  接口：POST search_username   init() 回复模式按 toid+tftype 反查账号
+        POST search_name       checkToUser() 按用户名+身份校验并回显姓名
+        POST forward_message   “发送”按钮 #send → forward_message()，action=response 时 fid=原 mid（写 refer_mid）
+  跳转：“关闭”按钮 window.close()；发送结果仅 alert(data.result)（“发送成功！”/“发送失败！”），不自动关窗
+  后端：MessageManagementController#searchUsername / #searchName / #forwardMessage
+  备注：success 里写成 if(data.code=200)（赋值而非比较），失败时也进成功分支，
+        但两分支都 alert(data.result)，界面表现一致。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>转发私信 · 软件工程教学辅助系统</title>
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+<script>
+        var to_en;
+
+        function init(){
+            var action=request("action");
+
+            if(action=="response") {
+                var content=decodeURI(request("content"));
+                var name=decodeURI(request("name"));
+                var typeid=request("tftype");
+                var title=decodeURI(request("title"));
+                if(typeid==0)
+                    $("#totype").val("student");
+                else if(typeid==1)
+                    $("#totype").val("teacher");
+                else
+                    $("#totype").val("ta_assist");
+                $("#content").text("Re:\r\n" + content + "\r\n\r\n");
+                var data={};
+                data.toid=request("toid");
+                data.totype=request("tftype");
+                console.log(data);
+                url="search_username";
+                $.ajax({
+                    type: 'post',
+                    dataType: "json",
+                    data: JSON.stringify(data),
+                    url: url,
+                    contentType : "application/text",
+                    success: function (data){
+                        if(data.code==200){
+                            $("#touser").val(data.username);
+                        }
+                        else{
+                            alert(data.username);
+                        }
+                    },
+                    erro:function(data){
+                        alert("ajax传输失败！");
+                    }
+                });
+                $("#checkname").text("消息将发送给"+name);
+                $("#title").val("Re:"+title);
+                return;
+            }
+            if(action=="forward"){
+                var content=decodeURI(request("content"));
+                var title=decodeURI(request("title"));
+                $("#title").val("FWD:"+title);
+                $("#content").text("下面是被转发的内容:\r\n" + content + "\r\n\r\n");
+            }
+        }
+
+        function checkToUser(){
+            to_en=false;
+
+            if($("#touser").val()==""||$("#totype").val()=="") {
+                $("#checkname").text("");
+                return;
+            }
+
+            var touser=$("#touser").val();
+            var data={};
+            data.touser=touser;
+            data.totype=$("#totype").val();
+            console.log(data);
+            url="search_name";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data){
+                    if(data.code==200){
+                        to_en=true;
+                        $("#checkname").text("消息将发送给"+data.name);
+                        $("#checkname").css("color", "color:#0066FF;");
+                    }
+                    else{
+                        $("#checkname").text("无效收件人");
+                        $("#checkname").css("color", "color:#FF0000;");
+                    }
+                },
+                erro:function(data){
+                    alert("ajax传输失败！");
+                }
+            });
+        }
+
+        function request(paras) {
+            var url = location.href;
+            var paraString = url.substring(url.indexOf("?")+1,url.length).split("&");
+            var paraObj = {};
+            for (i=0; j=paraString[i]; i++){
+                paraObj[j.substring(0,j.indexOf("=")).toLowerCase()] = j.substring(j.indexOf("=")+1,j.length);
+            }
+            var returnValue = paraObj[paras.toLowerCase()];
+            if(typeof(returnValue)=="undefined"){
+                return "";
+            }
+            else{
+                return returnValue;
+            } }
+
+        function forward_message(){
+            var content=$("#content").val();
+            var title=$("#title").val();
+            var touser=$("#touser").val();
+            var toid=request("toid");
+            var totype=$("#totype").val();
+            var action=request("action");
+            var fid;
+            if(action=="response") {
+                fid = request("mid")
+            }
+            else{
+                fid=-1;
+            }
+
+            var data={};
+            data.content=content;
+            data.title=title;
+            data.touser=touser;
+            data.toid=toid;
+            data.totype=totype;
+            data.fid=fid;
+            console.log(data);
+            url="forward_message";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if(data.code=200){
+                        alert(data.result);
+                    }
+                    else{
+                        alert(data.result);
+                    }
+                },
+                erro:function(data){
+                    alert("ajax传输失败！");
+                }
+
+            })
+        }
+
+        $(document).ready(function(){
+            init();
+        })
+
+        $(document).ready(function(){
+            $("#send").on("click",function(){
+                if(!to_en) {
+                    alert("请输入正确用户名!");
+                    return;
+                }
+
+                if($("#title").val()=="") {
+                    alert("标题不能为空!");
+                    return;
+                }
+
+                if($("#content").val()=="") {
+                    alert("内容不能为空!");
+                    return;
+                }
+
+                forward_message();
+            });
+        });
+
+        $(document).ready(function(){
+            $("#touser").on("input propertychange",function(){
+                checkToUser();
+            });
+        })
+        $(document).ready(function(){
+            $("#totype").on("change",function(){
+                checkToUser();
+            });
+        })
+
+    </script>
+</head>
+<body>
+<main class="seta-main">
+    <div class="container">
+        <div class="seta-form-card">
+            <h1 class="seta-form-card__title">转发 / 回复私信</h1>
+            <p class="seta-form-card__desc">填写收件人与正文后发送；从「回复」进入时会自动带出原消息。</p>
+
+            <form>
+                <div class="form-group">
+                    <label for="touser">收件人</label>
+                    <input type="text" class="form-control" name="touser" id="touser" placeholder="对方用户名">
+                </div>
+
+                <div class="form-group">
+                    <label for="totype">收件人身份</label>
+                    <select name="font" id="totype" class="form-control">
+                        <option selected="selected" value="">选择</option>
+                        <option value="teacher">老师</option>
+                        <option value="student">学生</option>
+                        <option value="ta_assist">助教</option>
+                    </select>
+                    <div class="help-block" id="checkname"></div>
+                </div>
+
+                <div class="form-group">
+                    <label for="title">标题</label>
+                    <input type="text" name="title" class="form-control" id="title" maxlength="80" value="">
+                </div>
+
+                <div class="form-group">
+                    <label for="content">内容</label>
+                    <textarea cols="70" rows="8" name="message" id="content" class="form-control"
+                              title="Ctrl+Enter发送"
+                              onpropertychange="if(this.scrollHeight>120) this.style.posHeight=this.scrollHeight"></textarea>
+                </div>
+
+                <div class="seta-flex seta-flex--end">
+                    <button type="button" class="btn btn-default" name="close" onclick="window.close()">关闭</button>
+                    <button type="reset" class="btn btn-default" name="Clear">清除</button>
+                    <button type="button" class="btn btn-primary" id="send" name="Submit">发送</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

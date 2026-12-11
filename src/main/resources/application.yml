@@ -1,0 +1,57 @@
+# ==================================================================
+# SETA 教学辅助系统 Java 版配置
+# 数据库：MySQL 库 software_eng，默认本机演示账号 sem/sem2016，
+# 可用环境变量 DB_USERNAME / DB_PASSWORD 覆盖。
+# 若本机 MySQL 使用 root/root，改环境变量或下方默认值即可。
+# ==================================================================
+server:
+  port: 8080          # 内嵌 Tomcat 端口：门户 http://localhost:8080/ 、旧地址 /index 由 WebConfig 302 到 /index.html
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver   # MySQL Connector/J 8.x 驱动（pom.xml mysql-connector-j，runtime 作用域）
+    # 库名固定 software_eng；utf8 传输、serverTimezone=Asia/Shanghai 保证
+    # 作业截止时间/公告时间与页面展示一致；useSSL=false、allowPublicKeyRetrieval=true 便于本机 MySQL 8 免 SSL 连接
+    url: jdbc:mysql://localhost:3306/software_eng?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: ${DB_USERNAME:sem}          # 数据库账号（可用环境变量覆盖）
+    password: ${DB_PASSWORD:sem2016}      # 数据库密码（可用环境变量覆盖）
+  servlet:
+    multipart:
+      # 原系统支持大文件上传（课件/作业），此处放宽上传限制
+      max-file-size: 200MB
+      max-request-size: 500MB
+  thymeleaf:
+    cache: false           # 开发期不缓存模板，便于修改页面
+  jackson:
+    # 日期格式统一为 yyyy-MM-dd HH:mm:ss（与既有输出格式一致）
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+  sql:
+    init:
+      mode: always     # 每次启动都执行下方脚本（脚本自身幂等：IF NOT EXISTS / 仅改过期数据）
+      # 脚本文件为 UTF-8；Java 17 在中文 Windows 下默认 GBK，
+      # 不指定编码会把脚本里的中文读成乱码，必须显式声明
+      encoding: UTF-8
+      # 补充建表：passby_message 表未出现在建库脚本中，
+      # 启动时自动补建（IF NOT EXISTS，不影响已有库）
+      # demo-data.sql：补充课程/私信/论坛演示数据（幂等，可重复执行）
+      # repair-seed.sql：把种子行的中文重新写回正确内容，旧乱码库重启即自动修复
+      # 这两个脚本可能不存在（已回退），加 optional: 前缀避免缺失时启动失败
+      # 执行顺序：先建表/补列（extra-schema），再补演示数据（demo-data），最后修种子中文（repair-seed）
+      schema-locations: classpath:sql/extra-schema.sql,optional:classpath:sql/demo-data.sql,optional:classpath:sql/repair-seed.sql
+
+# 文件上传根目录（含 hw_stu/hw_t/material 等子目录）
+# 默认保存在项目运行目录下的 upload 文件夹
+# 实际子目录由 com.seta.util.UploadDir#resolve 按调用方创建：
+# hw_t（教师作业题目 XML）、hw_stu（学生答案 XML）、material（课件）、group（小组文件）、csv（成绩导出）
+seta:
+  upload-dir: ./upload
+  register:
+    # 是否允许学生自主注册。调研问卷第 34 题 83% 认为应「管理员统一导入，关闭自主注册」，
+    # 因此默认关闭；若需要开放，改成 true 即可（页面会自动显示注册入口）。
+    enabled: false
+  # 作业截止前提醒：提前多少小时扫描（默认 24，对应问卷第 65 题 67% 的选择）
+  # 使用方：Teacher.HomeworkDeadlineReminder 定时任务（每小时写 message 站内信）；
+  # 学生端页头提醒条 /student/reminder/list 固定取 24 小时内，不受本项影响
+  homework-remind:
+    ahead-hours: 24

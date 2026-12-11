@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!-- 管理端登录页 admin/index（表单提交到 admin_login） -->
+<!--
+  ==========================================================================
+  页面：/admin/index（管理端登录页，模板 templates/admin/index.html）
+  角色：未登录访客 / 管理员。本页不校验登录态，已登录后访问仍显示登录表单。
+  功能：左侧品牌说明区 + 右侧登录卡片（用户名 / 密码 / 「登录后台」按钮）；
+        表单 method=post、action=admin_login，字段 name=username、password。
+  接口：POST /admin/admin_login   校验 admin 表账号密码，成功写 session（userType=admin/userID=aid）
+        （本页无 AJAX；失败提示由后端返回的 alert 片段在浏览器执行）
+  跳转：登录成功 → 302 /admin/admin_main（管理端首页）
+        登录失败 → alert('Wrong username or password! Re-login, please!') 后 window.location.href='index'
+        查询异常 → alert('Error!') 后同样回 index
+        「返回门户首页」→ ../index（门户首页 static/index.html）
+  后端：AdminLoginPage#index（渲染本页）、AdminLoginPage#login（处理表单）；
+        片段 navbarStyle/navbar/footer 未在本页使用（登录页无导航）
+  数据表：admin（username/password 明文比对）
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <title>管理员登录 · 软件工程教学辅助系统</title>
+</head>
+
+<body class="seta-auth">
+
+<div class="auth-layout">
+    <!-- 左侧说明区 -->
+    <aside class="auth-aside">
+        <div class="auth-aside__brand">软件工程教学辅助系统</div>
+        <div>
+            <h1 class="auth-aside__title">教学运行<br>尽在掌握</h1>
+            <p class="auth-aside__desc">
+                管理员控制台统一维护课程、教师、学生与站点内容，让教学数据保持准确、可用。
+            </p>
+            <ul class="auth-aside__points">
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>课程、班级与选课名单集中维护</li>
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>教师与学生账号批量导入</li>
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>论坛与游客留言统一治理</li>
+            </ul>
+        </div>
+        <div class="auth-aside__foot">包头师范学院 · 软件工程</div>
+    </aside>
+
+    <!-- 右侧登录卡片 -->
+    <main class="auth-main">
+        <div class="auth-card">
+            <h1 class="auth-card__title">管理员登录</h1>
+            <p class="auth-card__desc">请使用管理员账号进入教学辅助系统后台</p>
+
+            <form method="post" action="admin_login" role="form">
+                <div class="form-group">
+                    <label for="admin-username">用户名</label>
+                    <input type="text" class="form-control" id="admin-username" name="username"
+                           placeholder="请输入管理员用户名" autocomplete="username">
+                </div>
+                <div class="form-group">
+                    <label for="admin-password">密码</label>
+                    <input type="password" class="form-control" id="admin-password" name="password"
+                           placeholder="请输入密码" autocomplete="current-password">
+                </div>
+                <button type="submit" class="btn btn-primary btn-block">
+                    <span class="glyphicon glyphicon-lock" aria-hidden="true"></span>登录后台
+                </button>
+            </form>
+
+            <div class="auth-card__links">
+                <a href="../index">返回门户首页</a>
+                <span>仅限管理员访问</span>
+            </div>
+        </div>
+    </main>
+</div>
+
+<script src="/js/jquery.min.js"></script>
+<script src="/js/bootstrap.min.js"></script>
+<script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

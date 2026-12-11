@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/timetable.html（学生 / 教师 / 助教共用的「我的课表」）
+  角色：由后端 session 的 userType 决定（student / teacher / TA），前端在
+        /js/timetable.js 的 applyRole() 与 card() 中切换「教师」与「上课班级」列。
+  功能：按教学周网格展示本人课表；上一周 / 下一周 / 回到本周；学期设置（第 1 周起始日、总周数）；
+        手动添加、编辑、删除课程；四种导入入口 —— 添加课程（手动）、添加课表（后端代登录教务系统
+        一键导入）、从教务系统导入（在教务系统页面运行同步脚本）、手动导入文件（CSV / Excel / 粘贴）；
+        重复时段会在表格下方「conflictBox」列出并给「修改」入口。
+  接口：GET  /timetable/detail?week=     课表数据 + 学期设置 + 当前周（load）
+        GET  /timetable/schools          可选学校清单（「更换学校」弹窗 #schoolModal）
+        POST /timetable/school           保存所选学校
+        GET  /timetable/sync-token       一次性同步令牌 + 本校课表接口地址
+        POST /timetable/sync             同步脚本回传的课表 JSON（由教务系统页面里执行的脚本发起）
+        POST /timetable/save             新增 / 编辑课程（#entryModal「保存」）
+        POST /timetable/delete           删除课程（#entryModal「删除」）
+        POST /timetable/setting          保存学期起始日与总周数（#settingModal）
+        POST /timetable/import           上传文件或粘贴文本导入（#importModal，multipart）
+        POST /timetable/sync-login       用教务系统账号密码由后端代登录导入（#loginImportModal）
+        GET  /timetable/template         下载导入模板 CSV
+        GET  /timetable/export           导出我的课表 CSV
+  跳转：标题 #homeLink 由 timetable.js 按角色设为 /student/Course_list.html 或 /teacher/teacher-center.html；
+        「个人中心」#profileLink → /common/infoModify/student_info_modify.html 或 teacher_info_modify.html；
+        「登出」→ logout/logout；「从教务系统导入」#importBtn → 新标签页打开本校教务系统登录页
+        （默认正方 http://222.74.42.218/jwglxt/xtgl/login_slogin.html，运行时按所选学校覆盖）；
+        「导出 CSV」→ timetable/export；导入弹窗「导入模板」→ timetable/template。
+  后端：TimetableController（detail / schools / school / sync-token / sync / save / delete / setting /
+        import / sync-login / template / export）+ SchoolRegistry（学校清单）+ TimetableImporter（文件解析）
+        + JwglxtClient / ZfsoftTimetableParser（正方教务系统登录与课表解析）。
+  脚本：/js/timetable.js 负责全部交互；/js/jquery.min.js、/js/bootstrap.min.js 为本地依赖；
+        /js/seta-ui.js（defer）提供全局提醒与主题行为。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>我的课表 · 软件工程教学辅助系统</title>
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+
+    <!-- 课表专用布局：timetable.js 会生成 .section-col / .slot / .course-card 结构，样式需与脚本约定一致 -->
+    <style>
+        table.timetable {
+            width: 100%;
+            min-width: 880px;
+            border-collapse: separate;
+            border-spacing: 0;
+            table-layout: fixed;
+        }
+        table.timetable th,
+        table.timetable td {
+            border-bottom: 1px solid #eef1f8;
+            border-right: 1px solid #eef1f8;
+            text-align: center;
+            vertical-align: middle;
+        }
+        table.timetable thead th {
+            background: #f8faff;
+            color: #64748b;
+            font-size: 13px;
+            font-weight: 700;
+            padding: 12px 6px;
+            white-space: nowrap;
+        }
+        table.timetable td.section-col {
+            width: 78px;
+            background: #fbfcff;
+            font-size: 12px;
+            color: #64748b;
+            padding: 6px 4px;
+        }
+        table.timetable td.section-col b {
+            display: block;
+            font-size: 13px;
+            color: #0f172a;
+        }
+        table.timetable td.slot { height: 56px; padding: 3px; }
+        /* 课表格子里的课程卡：主题里的 .course-card 是首页大卡片，这里按表格格子重新定义 */
+        table.timetable .course-card {
+            display: block;
+            height: 100%;
+            padding: 7px 9px;
+            border: 0;
+            border-radius: 10px;
+            box-shadow: none;
+            text-align: left;
+            font-size: 12px;
+            line-height: 1.5;
+            color: #fff;
+            cursor: pointer;
+            min-height: 48px;
+        }
+        table.timetable .course-card::before,
+        table.timetable .course-card::after { content: none; display: none; }
+        table.timetable .course-card:hover {
+            transform: none;
+            border-color: transparent;
+            box-shadow: none;
+            filter: brightness(1.07);
+        }
+        table.timetable .course-card .cname { font-weight: 700; font-size: 13px; margin-bottom: 2px; }
+        table.timetable .course-card .meta { opacity: .95; word-break: break-all; }
+
+        /* 学校选择卡片（timetable.js 生成 .school-card / .sname / .sdesc / .active） */
+        .school-card {
+            border: 1px solid #e6eaf3;
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-bottom: 10px;
+            cursor: pointer;
+            background: #fff;
+            transition: border-color .18s ease, box-shadow .18s ease;
+        }
+        .school-card:hover { border-color: #4f46e5; box-shadow: 0 10px 24px -18px rgba(15, 23, 42, .5); }
+        .school-card.active { border-color: #4f46e5; background: #eef2ff; }
+        .school-card .sname { font-weight: 700; font-size: 15px; color: #0f172a; }
+        .school-card .sdesc { color: #64748b; font-size: 12.5px; margin-top: 2px; }
+
+        /* 同步引导步骤 */
+        .step { border-left: 3px solid #4f46e5; padding: 4px 0 4px 14px; margin-bottom: 18px; }
+        .step .stitle { font-weight: 700; margin-bottom: 4px; }
+        .step .sdesc { color: #64748b; font-size: 13px; margin-bottom: 8px; }
+
+        #syncScript { font-family: Consolas, Menlo, monospace; font-size: 11px; height: 88px; }
+        #weekSel { width: auto; min-width: 120px; height: 32px; padding: 4px 10px; font-size: 13px; }
+        #conflictBox ul { padding-left: 20px; }
+        #conflictBox li { margin-bottom: 4px; }
+        #toast {
+            position: fixed;
+            top: 80px;
+            left: 16px;
+            right: 16px;
+            z-index: 3000;
+            display: none;
+            max-width: 420px;
+            margin-left: auto;
+        }
+    </style>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="#" id="homeLink">SETA 教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav">
+                <li class="active">
+                    <a href="timetable.html"><span class="glyphicon glyphicon-calendar"></span>我的课表</a>
+                </li>
+            </ul>
+            <ul class="nav navbar-nav navbar-right">
+                <li>
+                    <a href="#" id="profileLink"><span class="glyphicon glyphicon-user"></span>个人中心</a>
+                </li>
+                <li>
+                    <a href="logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container">
+
+        <!-- ======================= 页面标题 ======================= -->
+        <div class="seta-section seta-mt-0">
+            <div>
+                <span class="seta-section__eyebrow">Timetable</span>
+                <h2 class="seta-section__title">
+                    我的课表
+                    <span id="roleLabel" class="seta-chip seta-chip--primary"></span>
+                    <span id="schoolChip" class="seta-chip" style="display:none"></span>
+                </h2>
+                <p class="seta-section__desc" id="termLine">尚未设置学期起始日期</p>
+            </div>
+        </div>
+
+        <div id="toast" class="alert"></div>
+
+        <!-- ======================= 工具栏 ======================= -->
+        <div class="seta-card">
+            <div class="seta-card__body seta-flex seta-flex--between">
+                <div class="seta-flex">
+                    <button class="btn btn-default btn-sm" id="prevWeek" type="button">&lt; 上一周</button>
+                    <select id="weekSel" class="form-control input-sm"></select>
+                    <button class="btn btn-default btn-sm" id="nextWeek" type="button">下一周 &gt;</button>
+                    <button class="btn btn-link btn-sm" id="thisWeek" type="button">回到本周</button>
+                    <span class="seta-tiny seta-muted" id="weekInfo"></span>
+                </div>
+                <div class="seta-flex">
+                    <button class="btn btn-default btn-sm" id="settingBtn" type="button">
+                        <span class="glyphicon glyphicon-cog"></span>学期设置
+                    </button>
+                    <button class="btn btn-primary btn-sm" id="addBtn" type="button">
+                        <span class="glyphicon glyphicon-plus"></span>添加课程
+                    </button>
+                    <button class="btn btn-warning btn-sm" id="addTimetableBtn" type="button"
+                            title="用教务系统账号登录，直接把课表导入">
+                        <span class="glyphicon glyphicon-download"></span>添加课表
+                    </button>
+                    <a class="btn btn-success btn-sm" id="importBtn" target="_blank" rel="noopener"
+                       href="http://222.74.42.218/jwglxt/xtgl/login_slogin.html">
+                        <span class="glyphicon glyphicon-globe"></span>从教务系统导入
+                    </a>
+                    <button class="btn btn-link btn-sm" id="manualImportBtn" type="button">手动导入文件</button>
+                    <a class="btn btn-default btn-sm" href="timetable/export">
+                        <span class="glyphicon glyphicon-download"></span>导出 CSV
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 课表 ======================= -->
+        <div class="seta-table-card">
+            <div class="table-responsive">
+                <table class="timetable">
+                    <thead>
+                    <tr>
+                        <th>节次</th>
+                        <th>周一</th>
+                        <th>周二</th>
+                        <th>周三</th>
+                        <th>周四</th>
+                        <th>周五</th>
+                        <th>周六</th>
+                        <th>周日</th>
+                    </tr>
+                    </thead>
+                    <tbody id="grid"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <p class="seta-tiny seta-muted" id="legend"></p>
+        <div id="conflictBox" class="alert alert-warning" style="display:none"></div>
+
+        <!-- ======================= 教务系统同步引导 ======================= -->
+        <div class="seta-card" id="syncCard" style="display:none">
+            <div class="seta-card__head">
+                <h3 class="seta-card__title">
+                    <span class="glyphicon glyphicon-download"></span>从教务系统一键同步课表
+                    <span class="seta-chip" id="syncSchoolName"></span>
+                </h3>
+                <button class="btn btn-link btn-sm" id="changeSchool" type="button">更换学校</button>
+            </div>
+            <div class="seta-card__body">
+                <div class="step">
+                    <div class="stitle">第 1 步：登录教务系统</div>
+                    <div class="sdesc">在新标签页打开学校教务系统并完成登录（学号 / 密码由学校系统校验，本系统不接触你的密码）。</div>
+                    <a class="btn btn-sm btn-primary" id="openLogin" target="_blank" rel="noopener">打开教务系统登录页</a>
+                </div>
+                <div class="step">
+                    <div class="stitle">第 2 步：进入「我的课表」</div>
+                    <div class="sdesc">登录后确认页面能看到你的课表（能看到课程、教室、节次、周次即可）。</div>
+                    <a class="btn btn-sm btn-default" id="openPortal" target="_blank" rel="noopener">打开我的课表页面</a>
+                </div>
+                <div class="step">
+                    <div class="stitle">第 3 步：回到课表标签页，粘贴并运行同步脚本</div>
+                    <div class="sdesc">
+                        在<strong>教务系统课表页面</strong>按 <kbd>F12</kbd> 打开控制台（Console），或在地址栏粘贴脚本回车；
+                        脚本会用你当前的登录状态读取课表并自动回传到本系统。<strong>脚本不需要安装任何软件。</strong>
+                    </div>
+                    <textarea id="syncScript" class="form-control" readonly></textarea>
+                    <div class="seta-flex seta-mt">
+                        <button class="btn btn-sm btn-success" id="copyScript" type="button">复制脚本</button>
+                        <button class="btn btn-sm btn-default" id="refreshScript" type="button">重新生成同步脚本</button>
+                        <span class="seta-tiny seta-muted" id="syncHint"></span>
+                    </div>
+                </div>
+                <div class="alert alert-info seta-mb-0">
+                    同步成功后回到本页面，课表会自动刷新。同步会<strong>覆盖</strong>你在本系统中已有的课表记录，避免重复。
+                </div>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 选择学校 ======================= -->
+<div class="modal fade" id="schoolModal" tabindex="-1" role="dialog" data-backdrop="static">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title">更换学校</h4>
+            </div>
+            <div class="modal-body">
+                <p class="seta-tiny seta-muted">
+                    默认已按「包头师范学院」配置好教务系统同步。若你不属于该校，可在此切换为手动录入 / 导入文件。
+                </p>
+                <div id="schoolList"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="confirmSchool" disabled>确定</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 课程编辑 ======================= -->
+<div class="modal fade" id="entryModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+                <h4 class="modal-title" id="entryTitle">添加课程</h4>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="entryId">
+                <div class="row">
+                    <div class="col-sm-8">
+                        <div class="form-group">
+                            <label for="courseName">课程名称 *</label>
+                            <input class="form-control" id="courseName" maxlength="60" placeholder="例如：软件需求工程">
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="form-group">
+                            <label for="credits">学分</label>
+                            <input class="form-control" id="credits" type="number" step="0.5" min="0" max="20" value="3">
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-sm-6">
+                        <div class="form-group" id="teacherGroup">
+                            <label for="teacherName">教师姓名</label>
+                            <input class="form-control" id="teacherName" maxlength="20" placeholder="任课教师">
+                        </div>
+                    </div>
+                    <div class="col-sm-6">
+                        <div class="form-group" id="classGroup">
+                            <label for="className">上课班级</label>
+                            <input class="form-control" id="className" maxlength="40" placeholder="例如：软件工程2101班">
+                        </div>
+                    </div>
+                    <div class="col-sm-6">
+                        <div class="form-group">
+                            <label for="classroom">上课教室</label>
+                            <input class="form-control" id="classroom" maxlength="40" placeholder="例如：教学楼A101">
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-sm-4">
+                        <div class="form-group">
+                            <label for="dayOfWeek">星期</label>
+                            <select class="form-control" id="dayOfWeek">
+                                <option value="1">周一</option>
+                                <option value="2">周二</option>
+                                <option value="3">周三</option>
+                                <option value="4">周四</option>
+                                <option value="5">周五</option>
+                                <option value="6">周六</option>
+                                <option value="7">周日</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="form-group">
+                            <label for="startSection">开始节次</label>
+                            <select class="form-control" id="startSection"></select>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="form-group">
+                            <label for="endSection">结束节次</label>
+                            <select class="form-control" id="endSection"></select>
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-sm-3">
+                        <div class="form-group">
+                            <label for="startWeek">起始周</label>
+                            <input class="form-control" id="startWeek" type="number" min="1" max="30" value="1">
+                        </div>
+                    </div>
+                    <div class="col-sm-3">
+                        <div class="form-group">
+                            <label for="endWeek">结束周</label>
+                            <input class="form-control" id="endWeek" type="number" min="1" max="30" value="16">
+                        </div>
+                    </div>
+                    <div class="col-sm-3">
+                        <div class="form-group">
+                            <label for="weekType">周类型</label>
+                            <select class="form-control" id="weekType">
+                                <option value="all">全周</option>
+                                <option value="odd">单周</option>
+                                <option value="even">双周</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-danger pull-left" id="deleteEntry" style="display:none">删除</button>
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="saveEntry">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 学期设置 ======================= -->
+<div class="modal fade" id="settingModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+                <h4 class="modal-title">学期设置</h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="termStart">第 1 周从哪一天开始？</label>
+                    <input class="form-control" id="termStart" type="date">
+                    <p class="help-block">例如设置为 2026-09-01，则 9 月 1 日所在的那一周为第 1 周；系统据此自动计算当前是第几周。</p>
+                </div>
+                <div class="form-group seta-mb-0">
+                    <label for="totalWeeks">学期总周数</label>
+                    <input class="form-control" id="totalWeeks" type="number" min="1" max="30" value="18">
+                </div>
+                <div class="alert alert-info seta-mb-0 seta-mt" id="settingPreview"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-primary" id="saveSetting">保存</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 一键添加课表（登录教务系统直接导入） ======================= -->
+<div class="modal fade" id="loginImportModal" tabindex="-1" role="dialog" data-backdrop="static">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+                <h4 class="modal-title">
+                    添加课表 <span class="seta-chip" id="loginImportSchool"></span>
+                </h4>
+            </div>
+            <div class="modal-body">
+                <p class="seta-tiny seta-muted">
+                    输入你的教务系统账号密码，系统会代替你登录一次并直接把课表导入到下面的课表中。
+                </p>
+                <div class="alert alert-warning seta-tiny">
+                    <b>密码只用于本次向学校教务系统登录</b>：不会保存、不会写入日志、不会显示在页面上。
+                    如果你不放心，可以改用「从教务系统导入」+ 同步脚本的方式（那样密码完全不经过本系统）。
+                </div>
+                <div class="form-group">
+                    <label for="jwUser">学号 / 工号</label>
+                    <input class="form-control" id="jwUser" autocomplete="off" placeholder="例如：2412345678">
+                </div>
+                <div class="form-group">
+                    <label for="jwPass">教务系统密码</label>
+                    <input class="form-control" id="jwPass" type="password" autocomplete="new-password"
+                           placeholder="学校教务系统密码">
+                </div>
+                <div class="form-group seta-mb-0">
+                    <label>导入方式</label>
+                    <div class="seta-choice-group">
+                        <label class="seta-choice">
+                            <input type="radio" name="loginMode" value="replace" checked>
+                            <span class="seta-choice__dot"></span>覆盖现有课表
+                        </label>
+                        <label class="seta-choice">
+                            <input type="radio" name="loginMode" value="append">
+                            <span class="seta-choice__dot"></span>追加
+                        </label>
+                    </div>
+                </div>
+                <div id="loginImportResult"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-warning" id="doLoginImport">登录并导入课表</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 教务系统导入（手动） ======================= -->
+<div class="modal fade" id="importModal" tabindex="-1" role="dialog">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
+                <h4 class="modal-title">从教务系统导入课表</h4>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info seta-tiny">
+                    在教务系统中导出课表（CSV / Excel），或直接复制网页上的课表表格粘贴到下方。
+                    列顺序：<b>课程名称, 教师, 上课班级, 教室, 学分, 星期, 开始节次, 结束节次, 起始周, 结束周, 周类型</b>。
+                    也可以使用 <a href="timetable/template">导入模板</a>。有表头时系统会按表头自动识别列。
+                </div>
+                <div class="form-group">
+                    <label for="importFile">上传文件（.csv / .txt / .xls / .xlsx）</label>
+                    <input type="file" id="importFile" accept=".csv,.txt,.xls,.xlsx">
+                </div>
+                <div class="form-group">
+                    <label for="importText">或粘贴课表文本</label>
+                    <textarea class="form-control" id="importText" rows="7"
+                              placeholder="课程名称,教师,上课班级,教室,学分,星期,开始节次,结束节次,起始周,结束周,周类型"></textarea>
+                </div>
+                <div class="form-group seta-mb-0">
+                    <label>导入方式</label>
+                    <div class="seta-choice-group">
+                        <label class="seta-choice">
+                            <input type="radio" name="importMode" value="append" checked>
+                            <span class="seta-choice__dot"></span>追加到现有课表
+                        </label>
+                        <label class="seta-choice">
+                            <input type="radio" name="importMode" value="replace">
+                            <span class="seta-choice__dot"></span>覆盖现有课表
+                        </label>
+                    </div>
+                </div>
+                <div id="importResult"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-success" id="doImport">开始导入</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="/js/jquery.min.js"></script>
+<script src="/js/bootstrap.min.js"></script>
+<script src="/js/timetable.js"></script>
+<script src="/js/seta-ui.js" defer></script>
+</body>
+</html>

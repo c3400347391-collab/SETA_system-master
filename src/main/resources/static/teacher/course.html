@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/teacher/course.html?coid=（课程主页）
+  角色：该课程的任课教师，或被分配到该课程班级的助教（TA 时额外拉取自身权限位）
+  功能：课程信息卡、课程通知发布/修改/删除、我的班级卡片、教学资源列表
+        （上传/新建子目录/重命名/删除/下载，含面包屑目录切换与按列排序）
+  接口：POST /teacher/course                 课程信息 + 班级列表 + 资料根目录 root_mid
+        POST /course/notice/list             课程通知列表（coid）
+        POST /course/notice/publish          发布通知（coid/title/content/type:e|n）
+        POST /course/notice/modify           修改通知（anid）
+        POST /course/notice/delete           删除通知（anid）
+        POST /course/material/list           目录内容（father/coid）
+        POST /course/material/upload         上传文件（multipart：file[]/mid/coid）
+        POST /course/material/addFolder      新建子目录（mid/folder_name/coid）
+        POST /course/material/rename         重命名（mid/new_name）
+        POST /course/material/delete         删除资源（mid）
+        GET  /course/material/download?mid=  下载资源（window.open）
+        POST /course/ta/getPermissionByTA    助教自身权限位（p_nt_deliver 等控制按钮禁用）
+  跳转：班级卡片 selectClass() → class.html?clid=；“查看更多” → ../student/Course_detail.html?coid=
+        顶部导航回到 teacher-center.html / 课表 / 量规 / 私信 / 论坛 / 个人中心 / 登出
+  后端：TeacherController#course（本模块）；通知与资料接口属课程模块（CourseController 等）
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>课程主页 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="课程主页：课程信息、课程通知、我的班级与教学资源管理。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/jquery.json.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+    <script>
+      function postJSON(url, jsonStr, successFunction, async=true, dataType="json", contentType="application/text") {
+        $.ajax({
+          url : url,
+          type : 'POST',
+          async : async,
+          data : jsonStr,
+          processData : false,
+          dataType : dataType,
+          contentType : contentType,
+          success : function(response, status, xhr) {
+            // dataType 为空（文件上传）时 jQuery 已按响应头自动解析成对象，
+            // 只有返回字符串时才需要再解析，否则 JSON.parse(对象) 会抛异常导致回调中断
+            if (dataType != "json" && typeof response === "string")
+              response = $.parseJSON(response);
+            if (status != "success")
+              alert("未知错误");
+            else if (response['code'] != 0)
+              alert("错误"+response['code']+"："+response['msg']);
+            else successFunction(response);
+          },
+          error : function(xhr, error, exception) {
+              // handle the error.
+              alert(exception.toString());
+          }
+        });
+      }
+      function getCookie(cname)
+      {
+        var name = cname + "=";
+        var ca = document.cookie.split(';');
+        for(var i = 0; i < ca.length; i++) {
+          var c = ca[i].trim();
+          if (c.indexOf(name) == 0)
+            return c.substring(name.length, c.length);
+        }
+        return "";
+      }
+    </script>
+  	<script>
+      function selectClass(clid) {
+        self.location = "class.html?clid=" + clid;
+      }
+      function addClass(coname, clid, cltime, place, student_num) {
+        html = '';
+        html += '<article class="course-card">';
+        html += '  <span class="course-card__badge">教学班级</span>';
+        html += '  <h3 class="course-card__title">课程：' + coname + '</h3>';
+        html += '  <ul class="seta-list">';
+        html += '    <li><span class="seta-list__icon"><span class="glyphicon glyphicon-time"></span></span><div class="seta-grow"><div class="seta-muted seta-tiny">时间</div><div>' + cltime + '</div></div></li>';
+        html += '    <li><span class="seta-list__icon"><span class="glyphicon glyphicon-globe"></span></span><div class="seta-grow"><div class="seta-muted seta-tiny">地点</div><div>' + place + '</div></div></li>';
+        html += '    <li><span class="seta-list__icon"><span class="glyphicon glyphicon-user"></span></span><div class="seta-grow"><div class="seta-muted seta-tiny">人数</div><div>' + student_num + ' 人</div></div></li>';
+        html += '  </ul>';
+        html += '  <div class="course-card__foot">';
+        html += '    <span class="course-card__meta"><span class="glyphicon glyphicon-education"></span>班级主页</span>';
+        html += '    <button type="button" class="course-card__action" onclick="selectClass(' + clid + ')">点击进入<span class="glyphicon glyphicon-arrow-right"></span></button>';
+        html += '  </div>';
+        html += '</article>';
+        $("#classes").append(html);
+      }
+      function getRequest() {
+        var url = window.location.search;
+        var theRequest = new Object();
+        if (url.indexOf("?") == 0) {
+          var str = url.substr(1);
+          strs = str.split("&");
+          // return strs[0].split("=")[1];
+          for (var i = 0; i < strs.length; i++)
+            theRequest[strs[i].split("=")[0]] = strs[0].split("=")[1];
+        }
+        return theRequest;
+      }
+      function delete_notice_btn() {
+        if (current_announcement == -1)
+          return;
+        var req = {anid: current_announcement};
+        postJSON("../course/notice/delete", $.toJSON(req), function showResponse(response) {
+          get_show_notice();
+        });
+      }
+      function modify_notice_btn() {
+        if (current_announcement == -1)
+          return;
+
+        var req = {
+          title: $("#notice-title").val(),
+          content: $("#notice-content").val(),
+          type: $("#notice-emergency").is(":checked") ? 'e' : 'n'
+        };
+        var url;
+        if (current_announcement == -0xff) {
+          url = "../course/notice/publish";
+          req.coid = coid;
+        }
+        else {
+          url = "../course/notice/modify";
+          req.anid = current_announcement;
+        }
+        postJSON(url, $.toJSON(req), function showResponse(response) {
+          get_show_notice();
+        });
+      }
+      function publish_notice() {
+        current_announcement = -0xff;
+        $("#modify-block").text("发布课程通知");
+        $("#delete_btn").attr("disabled", true);
+        $("#notice-title").val("");
+        $("#notice-content").val("");
+        $("#modify_btn").attr("disabled", false);
+        $("#notice-emergency").attr("checked", false);
+      }
+      function modify_notice(anid) {
+        for (var i = 0; i < announcements.length; i++)
+          if (announcements[i].anid == anid) {
+            current_announcement = anid;
+            if (getCookie("type") == "teacher")
+              $("#delete_btn").attr("disabled", false);
+            if (getCookie("type") == "TA" && pmts.p_nt_modify == 0)
+              $("#modify_btn").attr("disabled", true);
+            $("#modify-block").text("修改课程通知");
+            $("#notice-title").val(announcements[i].title);
+            $("#notice-content").val(announcements[i].content);
+            $("#notice-emergency").attr("checked", announcements[i].type =='e');
+            return;
+          }
+        current_announcement = -1;
+      }
+      function addAnnouncement(an) {
+        var type;
+        if (an.type == 'e')
+          type = 'danger';
+        else
+          type = 'info';
+        http =  '<div class="textherf" onclick="modify_notice('+an.anid+')">'
+        http += '  <div class="alert alert-'+type+'" data-toggle="modal" href="#modal-container-modify-notice">';
+        http += '    <div class="seta-flex seta-flex--between">';
+        http += '      <h4 class="seta-mb-0">' + (an.type == 'e' ? '<span class="label label-danger">重要</span> ' : '') + an.title + '</h4>';
+        http += '      <span class="seta-chip">' + an.adate + '</span>';
+        http += '    </div>';
+        http += '    <p class="seta-mt seta-mb-0">' + an.content + '</p>';
+        http += '  </div>';
+        http += '</div>';
+        $("#div_show").append(http);
+      }
+      function addMaterial(m) {
+        var html;
+        if (m.type == "FOLDER" || m.type == "ROOT")
+          html = "<tr id='material_list_id_"+m.mid+"' class='warning'>";
+        else
+          html = "<tr id='material_list_id_"+m.mid+"'>";
+
+        if (m.type == "AUDIO")
+          html += '  <td><span class="glyphicon glyphicon-music"></span>音频</td>';
+        else if (m.type == "VIDEO")
+          html += '  <td><span class="glyphicon glyphicon-film"></span>视频</td>';
+        else if (m.type == "FOLDER" || m.type == "ROOT")
+          html += '  <td><span class="glyphicon glyphicon-folder-open"></span>目录</td>';
+        else if (m.type == "DOCUMENT")
+          html += '  <td><span class="glyphicon glyphicon-file"></span>文档</td>';
+        else if (m.type == "PICTURE")
+          html += '  <td><span class="glyphicon glyphicon-picture"></span>图片</td>';
+        else if (m.type == "RAR")
+          html += '  <td><span class="glyphicon glyphicon-th-large"></span>压缩</td>';
+        else if (m.type == "EXE")
+          html += '  <td><span class="glyphicon glyphicon-play"></span>程序</td>';
+        else
+          html += '  <td><span class="glyphicon glyphicon-globe"></span>其他</td>';
+
+        html += "  <td class='name textherf' onclick='select_material("+m.mid+")'>" + m.name + "</td>";
+        if (m.size == 0)
+          html += "  <td></td>";
+        else
+        if (m.size < 1024)
+          html += "  <td>" + m.size + "B</td>";
+        else if (m.size < 1024 * 1024)
+          html += "  <td>" + parseInt(m.size/1024) + "K</td>";
+        else
+          html += "  <td>" + parseInt(m.size/1024/1024) + "M</td>";
+        html += "  <td>" + m.upload_time + "</td>";
+        if (m.type == "FOLDER" || m.type == "ROOT")
+          html += "  <td></td>";
+        else
+          html += "  <td>" + m.download + "</td>";
+        html += "  <td class='textherf' onclick='edit_material("+m.mid+")'><span class='seta-act'>重命名</span></td>";
+        html += "  <td class='textherf' onclick='delete_material("+m.mid+")'><span class='seta-act seta-act--danger'>删除</span></td>";
+        html += "</tr>";
+        $("#material_list").append(html);
+      }
+      function refresh_mid_path() {
+        var html;
+        $("#mid_path").empty();
+        for (var i = 0; i < mid_path.length; i++) {
+          html = "<li><a class='textherf' onclick='select_mid_from_path("+mid_path[i].mid+")'>"+mid_path[i].name+"</a></li>";
+          $("#mid_path").append(html);
+        }
+      }
+      function get_show_material_folder() {
+        var req = {father: current_mid, coid: coid};
+        postJSON("../course/material/list", $.toJSON(req), function showResponse(response) {
+          materials = response.body.info;
+          sort_by_object['TYPE'] = false;
+          sort_by('TYPE', false);
+        });
+      }
+      function upload_material() {
+        var fileData = $("#file_uploading");
+        if (fileData.val() == "") {
+          alert("请选择文件后再点击上传");
+          return;
+        }
+        var formData = new FormData();
+        formData.append("file[]", fileData[0].files[0]);
+        formData.append("mid", current_mid);
+        formData.append("coid", coid);
+        fileData.val(null);
+        postJSON('../course/material/upload', formData, function showResponse(response) {
+          // $("#modal-container-upload").css("display", "none");
+          get_show_material_folder();
+        }, true, "", false);
+      }
+      function delete_material(mid) {
+        var name = $("#material_list_id_"+mid+" .name").text();
+        if (confirm("是否确认删除 "+name+" ？")) {
+          req = {mid: mid};
+          postJSON("../course/material/delete", $.toJSON(req), function showResponse(response) {
+            get_show_material_folder();
+          });
+        }
+      }
+      function edit_material(mid) {
+        var modify_data, ext_data, i;
+        for (i = 0; i < materials.length; i++)
+          if (materials[i].mid == mid) {
+            if (materials[i].type == "FOLDER") {
+              modify_data = materials[i].name;
+              ext_data = "";
+            } else {
+              var find = materials[i].name.lastIndexOf('.');
+              if (find == -1) {
+                modify_data = materials[i].name;
+                ext_data = "";
+              } else {
+                modify_data = materials[i].name.substring(0, find);
+                ext_data = materials[i].name.substring(find);
+              }
+            }
+            break;
+          }
+        if (i == materials.length)
+          return;
+        var name = prompt("请输入资源新名称", modify_data);
+        if (name == "") {
+          alert("资源名称不能为空");
+          return;
+        }
+        if (name != null) {
+          req = {mid: mid, new_name: name+ext_data};
+          postJSON("../course/material/rename", $.toJSON(req), function showResponse(response) {
+            get_show_material_folder();
+          });
+        }
+      }
+      function add_folder_material() {
+        var folder_name = $("#folder_name").val();
+        if (folder_name == "") {
+          alert("子目录名不能为空");
+          return;
+        }
+        $("#folder_name").val("");
+        var req = {"mid": current_mid, "folder_name": folder_name, "coid": coid};
+        postJSON('../course/material/addFolder', $.toJSON(req), function showResponse(response) {
+          get_show_material_folder();
+        });
+      }
+      function select_mid_from_path(mid) {
+        var length = mid_path.length;
+        while (length > 1 && mid_path[length-1].mid != mid) {
+          mid_path.pop();
+          length = mid_path.length;
+        }
+        refresh_mid_path();
+        current_mid = mid;
+        get_show_material_folder();
+      }
+      function select_material(mid) {
+        for (var i = 0; i < materials.length; i++)
+          if (materials[i].mid == mid) {
+            if (materials[i].type == 'FOLDER') {
+              current_mid = mid;
+              get_show_material_folder();
+              mid_path.push({mid: current_mid, name: materials[i].name});
+              refresh_mid_path();
+            }
+            else {
+              window.open("../course/material/download?mid="+mid);
+            }
+          }
+      }
+      function show_materials() {
+        $("#material_list").empty();
+        for (var i = 0; i < materials.length; i++)
+              addMaterial(materials[i]);
+        if (materials.length == 0)
+          $("#material_list").append("<tr><td colspan='7' class='seta-empty-cell'>当前目录没有教学资源</td></tr>");
+      }
+      function sort_by(str, reverse=true) {
+        if (reverse)
+          sort_by_object[str] = !sort_by_object[str];
+        if (str == 'TYPE') {
+          if (sort_by_object[str] == true) {
+            materials.sort(function(a, b) { if (a.type == 'FOLDER') return true; if (b.type == 'FOLDER') return false; return a.type < b.type; });
+          } else {
+            materials.sort(function(a, b) { if (a.type == 'FOLDER') return false; if (b.type == 'FOLDER') return true; return a.type > b.type; });
+          }
+        } else if (str == 'NAME') {
+          if (sort_by_object[str] == true) {
+            materials.sort(function(a, b) { return a.name < b.name; });
+          } else {
+            materials.sort(function(a, b) { return a.name > b.name; });
+          }
+        } else if (str == 'SIZE') {
+          if (sort_by_object[str] == true) {
+            materials.sort(function(a, b) { if (a.type == 'FOLDER') return true; if (b.type == 'FOLDER') return false; return a.size < b.size; });
+          } else {
+            materials.sort(function(a, b) { if (a.type == 'FOLDER') return false; if (b.type == 'FOLDER') return true; return a.size > b.size; });
+          }
+        } else if (str == 'TIME') {
+          if (sort_by_object[str] == true) {
+            materials.sort(function(a, b) { return a.upload_time < b.upload_time; });
+          } else {
+            materials.sort(function(a, b) { return a.upload_time > b.upload_time; });
+          }
+        } else {
+          if (sort_by_object[str] == true) {
+            materials.sort(function(a, b) { return a.download < b.download; });
+          } else {
+            materials.sort(function(a, b) { return a.download > b.download; });
+          }
+        }
+        show_materials();
+      }
+      function get_show_tapmt() {
+        postJSON("../course/ta/getPermissionByTA", "{}", function showResponse(response) {
+          pmts = response.body;
+          if (pmts.p_nt_deliver == 0)
+            $("#publish_notice_btn").attr("disabled", true);
+          if (pmts.p_nt_delete == 0)
+            $("#delete_btn").attr("disabled", true);
+          if (pmts.p_ma_upload == 0) {
+            $("#upload_btn").attr("disabled", true);
+            $("#add_folder_btn").attr("disabled", true);
+          }
+        });
+      }
+      function get_show_notice() {
+        var req = {coid: coid};
+        var jsonStr = $.toJSON(req);
+        postJSON("../course/notice/list", jsonStr, function showResponse(response) {
+          $("#div_show").empty();
+          announcements = response.body.info;
+          announcements.sort(function(a, b) { 
+            if (a.type == b.type) {
+              if (a.atime < b.atime)
+                return false;
+              else 
+                return true;
+            } else {
+              if (a.type == 'e') 
+                return false;
+              else
+                return true;
+            }
+            
+            // return a.type < b.type; 
+          });
+
+          for (var i = 0; i < announcements.length; i++)
+            addAnnouncement(announcements[i]);
+          if (announcements.length == 0)
+            $("#div_show").append('<div class="seta-empty"><div class="seta-empty__icon"><span class="glyphicon glyphicon-bell"></span></div><div class="seta-empty__title">暂无课程通知</div><p class="seta-mb-0">发布通知后，学生会在这里看到最新安排。</p></div>');
+        });
+      }
+      function addInfo(title, content) {
+        if (content == null || content == "")
+          content = "暂无数据";
+        var content_str;
+        if (content.length > 40)
+          content_str = content.substring(0, 39) + "…";
+        else
+          content_str = content;
+        var html = '<dt>' + title + '</dt><dd>' + content_str + '</dd>';
+        $("#course #info").append(html);
+      }
+    </script>
+    <script>
+      $(document).ready(function(){
+        var request = getRequest();
+        coid = request.coid;
+        if (coid == undefined)
+          return;
+        if (getCookie("type") == "TA")
+          get_show_tapmt();
+        var request = {coid: coid};
+        var jsonStr = $.toJSON(request);
+        sort_by_object = {'TYPE': true, 'NAME': true, 'SIZE': true, 'TIME': true, 'DOWN': true};
+
+        get_show_notice();
+        postJSON("course", jsonStr, function showResponse(response) {
+          // var req = {father: response.body.material_statics.root_mid};
+          // postJSON("/course/material/list", $.toJSON(req), function showResponse(response) {
+          //   materials = response.body.info;
+          //   sort_by('TYPE');
+          // });
+          current_mid = response.body.root_mid;
+          mid_path = new Array();
+          mid_path.push({mid: current_mid, name: "根目录"});
+          refresh_mid_path();
+
+          get_show_material_folder();
+
+          var course_info = response.body.course_info;
+          var classes = response.body.classes;
+          $("#course #course_name").text(course_info.coname);
+          $("#course #course_college").text(course_info.college);
+          $("#course #course_cotype").text(course_info.cotype);
+          if (getCookie("type") == "teacher")
+            $("#course #course_classes").text(getCookie("name")+"教师，您开设了"+classes.length+"个班级");
+          else
+            $("#course #course_classes").text(getCookie("name")+"助教，您可管理"+classes.length+"个班级");
+          
+          addInfo("", " ");
+          addInfo("课程名称", course_info.college+"-"+course_info.coname+"("+course_info.coname_en+", "+course_info.cocode+"-"+course_info.semster+")");
+          addInfo("课程背景", course_info.background);
+          addInfo("教学计划", course_info.plan);
+          addInfo("项目介绍", course_info.project_info);
+          addInfo("教材课本", course_info.textbook);
+          addInfo("其他", "周学时 "+course_info.week_learn_time+"("+course_info.weight+")， 学分 "+course_info.credit);
+          var html = '<a class="btn btn-default btn-sm seta-mt" href="../student/Course_detail.html?coid='+coid+'">查看更多 »</a>';
+          $("#course #info").append(html)
+
+          for (var i = 0; i < classes.length; i++)
+            addClass(course_info.coname, classes[i].clid, classes[i].cltime, classes[i].place, classes[i].student_num);
+          if (classes.length == 0)
+            $("#classes").append('<div class="seta-empty"><div class="seta-empty__icon"><span class="glyphicon glyphicon-user"></span></div><div class="seta-empty__title">暂无教学班级</div><p class="seta-mb-0">班级创建后会显示在这里。</p></div>');
+          $("#current_course").text(course_info.coname);
+          // $("#chartData #word").text(3435);
+          // $("#chartData #video").text(3098);
+          // $("#chartData #audio").text(7232);
+          // $("#chartData #other").text(2344);
+          // new pieChart();
+        });
+      });
+  	</script>
+</head>
+
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="teacher-center.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li><a href="teacher-center.html"><span class="glyphicon glyphicon-home"></span>首页</a></li>
+                <li><a href="../timetable.html"><span class="glyphicon glyphicon-calendar"></span>课表</a></li>
+                <li><a href="rubric.html"><span class="glyphicon glyphicon-list-alt"></span>量规评价</a></li>
+                <li><a href="../common/messageManagement/message_manage.html"><span class="glyphicon glyphicon-envelope"></span>私信</a></li>
+                <li><a href="../BBS/login"><span class="glyphicon glyphicon-comment"></span>论坛</a></li>
+                <li><a href="../common/infoModify/teacher_info_modify.html"><span class="glyphicon glyphicon-user"></span>个人中心</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container">
+        <!-- ======================= 面包屑 ======================= -->
+        <ul class="breadcrumb">
+            <li><a href="teacher-center.html">首页</a></li>
+            <li><a href="teacher-center.html">我的课程</a></li>
+            <li class="active" id="current_course"></li>
+        </ul>
+
+        <!-- ======================= 课程概览 ======================= -->
+        <div class="row clearfix" id="course">
+            <div class="col-md-4 col-sm-5">
+                <div class="seta-card">
+                    <div class="seta-card__body">
+                        <span class="seta-chip seta-chip--primary"><span class="glyphicon glyphicon-book"></span>课程主页</span>
+                        <h1 class="seta-mt-0" id="course_name"></h1>
+                        <p class="seta-muted">
+                            <span id="course_college"></span>
+                            <kbd id="course_cotype"></kbd>
+                        </p>
+                        <p class="seta-mb-0"><b id="course_classes"></b></p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-8 col-sm-7">
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-book"></span>课程信息</h3>
+                    </div>
+                    <div class="seta-card__body">
+                        <dl class="dl-horizontal seta-mb-0" id="info"></dl>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 课程通知 ======================= -->
+        <div class="panel-heading">
+            <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058" href="#panel-element-cn"
+               aria-expanded="true">
+                <span class="glyphicon glyphicon-bell"></span>课程通知
+            </a>
+        </div>
+        <div id="panel-element-cn" class="panel-collapse collapse in">
+            <div class="panel-body">
+                <div id="div_show"></div>
+                <div class="seta-flex seta-flex--end seta-mt">
+                    <button type="button" class="btn btn-primary" data-toggle="modal" href="#modal-container-modify-notice"
+                            onclick="publish_notice()" id="publish_notice_btn">
+                        <span class="glyphicon glyphicon-bell"></span>发布课程通知
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 我的班级 ======================= -->
+        <div class="panel-heading">
+            <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058" href="#panel-element-cl"
+               aria-expanded="true">
+                <span class="glyphicon glyphicon-user"></span>我的班级
+            </a>
+        </div>
+        <div id="panel-element-cl" class="panel-collapse collapse in">
+            <div class="panel-body">
+                <div class="seta-grid seta-grid--4" id="classes"></div>
+            </div>
+        </div>
+
+        <!-- ======================= 资源列表 ======================= -->
+        <div class="panel-heading">
+            <a class="panel-title" data-toggle="collapse" data-parent="#panel-355058" href="#panel-element-rs"
+               aria-expanded="true">
+                <span class="glyphicon glyphicon-folder-open"></span>资源列表
+            </a>
+        </div>
+        <div id="panel-element-rs" class="panel-collapse collapse in">
+            <div class="panel-body">
+                <ul class="breadcrumb" id="mid_path"></ul>
+
+                <div class="seta-table-card">
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead class="data_list">
+                            <tr>
+                                <th onclick="sort_by('TYPE')" class="textherf seta-sortable">类型</th>
+                                <th onclick="sort_by('NAME')" class="textherf seta-sortable">文件名</th>
+                                <th onclick="sort_by('SIZE')" class="textherf seta-sortable">大小</th>
+                                <th onclick="sort_by('TIME')" class="textherf seta-sortable">上传时间</th>
+                                <th onclick="sort_by('DOWN')" class="textherf seta-sortable">下载量</th>
+                                <th>重命名</th>
+                                <th>删除</th>
+                            </tr>
+                            </thead>
+                            <tbody id="material_list"></tbody>
+                        </table>
+                    </div>
+                    <div class="seta-card__foot">
+                        <button type="button" class="btn btn-default" data-toggle="modal" href="#modal-container-addFolder"
+                                id="add_folder_btn">
+                            <span class="glyphicon glyphicon-folder-open"></span>添加子目录
+                        </button>
+                        <button type="button" class="btn btn-primary" data-toggle="modal" href="#modal-container-upload"
+                                id="upload_btn">
+                            <span class="glyphicon glyphicon-upload"></span>上传
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-5 col-sm-12">
+                <h4>软件工程教学辅助系统</h4>
+                <p>课程通知、教学资料、作业管理、小组协作与在线答疑的一体化教学空间。</p>
+                <p class="seta-tiny">成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲</p>
+            </div>
+            <div class="col-md-3 col-sm-4">
+                <h4>课外学习</h4>
+                <ul class="list-unstyled">
+                    <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                    <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                </ul>
+            </div>
+            <div class="col-md-4 col-sm-4">
+                <h4>友情链接</h4>
+                <ul class="list-unstyled">
+                    <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                    <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+<!-- ======================= 通知编辑 ======================= -->
+<div class="modal fade" id="modal-container-modify-notice" role="dialog" aria-labelledby="modify-block" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="modify-block">修改课程通知</h4>
+            </div>
+            <div class="modal-body">
+                <form class="form-horizontal" role="form">
+                    <div class="form-group">
+                        <label class="col-sm-2 control-label" for="notice-title">标题</label>
+                        <div class="col-sm-10"><input type="text" class="form-control" id="notice-title"></div>
+                    </div>
+                    <div class="form-group">
+                        <label class="col-sm-2 control-label" for="notice-content">内容</label>
+                        <div class="col-sm-10"><input type="text" class="form-control" id="notice-content"></div>
+                    </div>
+                    <div class="form-group seta-mb-0">
+                        <div class="col-sm-offset-2 col-sm-10">
+                            <label class="checkbox-inline">
+                                <input type="checkbox" id="notice-emergency"> 标记为重要通知
+                            </label>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">取消</button>
+                <button type="button" class="btn btn-danger" data-dismiss="modal" id="delete_btn" onclick="delete_notice_btn()">删除</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" id="modify_btn" onclick="modify_notice_btn()">提交</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 上传资源 ======================= -->
+<div class="modal fade" id="modal-container-upload" role="dialog" aria-labelledby="upload-label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="upload-label">
+                    <span class="glyphicon glyphicon-upload"></span>上传课程资源
+                </h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group seta-mb-0">
+                    <label for="file_uploading">选择文件</label>
+                    <input id="file_uploading" type="file" name="file[]" class="form-control" value="">
+                    <span class="help-block">文件将上传到当前所在目录。</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="upload_material()">上传</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ======================= 添加子目录 ======================= -->
+<div class="modal fade" id="modal-container-addFolder" role="dialog" aria-labelledby="add-folder-label" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-hidden="true">×</button>
+                <h4 class="modal-title" id="add-folder-label">添加子目录</h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group seta-mb-0">
+                    <label for="folder_name">子目录名</label>
+                    <input id="folder_name" type="text" class="form-control" value="">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-primary" data-dismiss="modal" onclick="add_folder_material()">添加</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

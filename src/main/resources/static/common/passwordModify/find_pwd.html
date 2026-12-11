@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/common/passwordModify/find_pwd.html（找回密码，学生 / 教师 / 助教通用）
+  功能：两个 tab 二选一验证身份——「手机身份验证」#phonePanel 与「邮箱身份验证」#mailPanel：
+        输入用户名 + 选身份 → 校验账号并取回绑定手机/邮箱 → 发送验证码 → 提交验证码
+        → 验证通过后在该 tab 内动态注入「输入新密码 / 重复密码 + 确定」表单 → 改密后回登录页。
+  接口：POST /common/passwordModify/find_phone      #username_1 输入 / #group_1 切换即调用
+        POST /common/passwordModify/find_mail       #username_2 输入 / #group_2 切换即调用
+        POST /common/passwordModify/send_message    手机 tab「发送验证码」#sendMessage
+        POST /common/passwordModify/send_mail       邮箱 tab「发送验证码」#sendMail
+        POST /common/passwordModify/verified_phone      手机 tab「确定」#submit_1（无扩展名）
+        POST /common/passwordModify/verified_mail       邮箱 tab「确定」#submit_2（无扩展名）
+        POST /common/passwordModify/reset_pwd       注入表单的「确定」#reset_1 / #reset_2
+  跳转：改密结束（成功或失败）alert 后 → ../login/login.html
+        「返回登录」→ ../login/login.html；「立即注册」→ ../register/register.html
+       入口：static/index.html 的「忘记密码」、登录页「忘记密码？」、注册页「找回密码」
+  后端：PasswordModifyController#findPhone / #findMail / #sendMessage / #sendMail /
+        #verifiedPhone / #verifiedMail / #resetPwd（改密写入 teacher / student / ta_assist.password）
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>找回密码 · 软件工程教学辅助系统</title>
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+<script>
+        var phone_en;
+        var mail_en;
+        var phone;
+        var mail;
+        var username;
+        var group;
+
+        function verify_phone(){
+            $("#phoneResult").text("");
+            if($("#username_1").val()==""){
+                return;
+            }
+            var username = $("#username_1").val();
+
+            var data = {};
+            var group = $('#group_1 input[name="group_1"]:checked ').val();
+
+            phone_en = false;
+            data.username = username;
+            data.group = group;
+            console.log(data);
+            url = "find_phone";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        phone_en = true;
+                        phone = data.phone;
+                        $("#phoneResult").text("合法用户名");
+                        $("#phoneResult").css("color", "color:#28FF28;");
+                    }
+                    else {
+                        phone_en = false;
+                        $("#phoneResult").text("不存在该用户名");
+                        $("#phoneResult").css("color", "color:#FF0000;");
+                    }
+                },
+                erro: function (data) {
+                    phone_en = false;
+                    alert("发送失败");
+                }
+
+            });
+        }
+
+        function verify_mail(){
+            $("#mailResult").text("");
+            if($("#username_2").val()==""){
+                return;
+            }
+
+            var username = $("#username_2").val();
+            var data = {};
+            var group = $('#group_2 input[name="group_2"]:checked ').val();
+
+            mail_en = false;
+            data.username = username;
+            data.group = group;
+            console.log(data);
+            url = "find_mail";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        mail_en = true;
+                        mail = data.mail;
+                        $("#mailResult").text("合法用户名");
+                        $("#mailResult").css("color", "color:#28FF28;");
+                    }
+                    else {
+                        mail_en = false;
+                        $("#mailResult").text("不存在该用户名");
+                        $("#mailResult").css("color", "color:#FF0000;");
+                    }
+                },
+                erro: function (data) {
+                    mail_en = false;
+                    alert("发送失败");
+                }
+
+            });
+        }
+
+        function phone_submit(){
+            if(!phone_en){
+                alert("您输入的用户名有误！");
+                return;
+            }
+
+            var url="verified_phone";
+            var data={};
+            var code=$("#phoneCode").val();
+            data.phone=phone;
+            data.code=code;
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        group=$('#group_1 input[name="group_1"]:checked ').val();
+                        username=$("#username_1").val();
+                        $("#phonePanel").empty();
+                        var $password=$("<p>"+
+                                "<div class=\"form-group\">"+
+                        "<label for=\"password_1\">输入新密码</label>"+
+                                "<div>"+
+                                "<input type=\"password\" style=\"width:200px;display:inline;\" id=\"password_1\" />"+
+                        "</div>"+
+                        "<label for=\"password_again_1\">重复密码</label>"+
+                                "<div>"+
+                                "<input type=\"password\" style=\"width:200px;display:inline;\" id=\"password_again_1\" />"+
+                                "<p> &nbsp&nbsp<span id=\"passwordResult_1\"></span></p>"+
+                                "</div>"+"<br>"+
+                                "</div>"+
+                                "<button type=\"button\" class=\"btn btn-default\" id=\"reset_1\">确定</button>"+
+                                "</p>");
+                        //将新的一行添加到<ul>中
+                        var $parent=$("#phonePanel");
+                        $parent.append($password);
+                    }
+                    else {
+                       alert("您输入的验证码有误！");
+                    }
+                },
+                erro: function (data) {
+                    alert("发送失败");
+                }
+            });
+        }
+
+        function mail_submit(){
+            if(!mail_en){
+                alert("您输入的用户名有误！");
+                return;
+            }
+
+            var url="verified_mail";
+            var data={};
+            var code=$("#mailCode").val();
+            data.mail=mail;
+            data.code=code;
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        username=$("#username_2").val();
+                        group=$('#group_2 input[name="group_2"]:checked ').val();
+                        $("#mailPanel").empty();
+                        var $password=$("<p>"+
+                                "<div class=\"form-group\">"+
+                                "<label for=\"password_2\">输入新密码</label>"+
+                                "<div>"+
+                                "<input type=\"password\" style=\"width:200px;display:inline;\" id=\"password_2\" />"+
+                                "</div>"+
+                                "<label for=\"password_again_2\">重复密码</label>"+
+                                "<div>"+
+                                "<input type=\"password\" style=\"width:200px;display:inline;\" id=\"password_again_2\" />"+
+                                "<p> &nbsp&nbsp<span id=\"mailResult\"></span></p>"+
+                                "</div>"+"<br>"+
+                                "</div>"+
+                                "<button type=\"button\" class=\"btn btn-default\" id=\"reset_2\">确定</button>"+
+                                "</p>");
+                        //将新的一行添加到<ul>中
+                        var $parent=$("#mailPanel");
+                        $parent.append($password);
+                    }
+                    else {
+                        alert("您输入的验证码有误！");
+                    }
+                },
+                erro: function (data) {
+                    alert("发送失败");
+                }
+            });
+        }
+
+        function password_verify_1(){
+            if($("#password_1").val()==""||$("#password_again_1").val()==""){
+                $("#passwordResult_1").text("");
+                return;
+            }
+            var pwd = $("#password_1").val();
+            var pwd_a = $("#password_again_1").val();
+
+            if (pwd == pwd_a) {
+                password_en=true;
+                $("#passwordResult").text("重复密码正确");
+                $("#passwordResult").css("color", "color:#28FF28;");
+            } else {
+                password_en=false;
+                $("#passwordResult").text("输入不一致");
+                $("#passwordResult").css("color", "color:#FF0000;");
+            }
+        }
+
+        function password_verify_2(){
+            if($("#password_2").val()==""||$("#password_again_2").val()==""){
+                $("#passwordResult_2").text("");
+                return;
+            }
+            var pwd = $("#password_2").val();
+            var pwd_a = $("#password_again_2").val();
+
+            if (pwd == pwd_a) {
+                password_en=true;
+                $("#mailResult").text("重复密码正确");
+                $("#mailResult").css("color", "color:#28FF28;");
+            } else {
+                password_en=false;
+                $("#mailResult").text("输入不一致");
+                $("#mailResult").css("color", "color:#FF0000;");
+            }
+        }
+
+        function phone_reset(){
+            if(!password_en){
+                alert("密码输入有误！");
+                return;
+            }
+
+            var data={};
+            data.username=username;
+            data.group=group;
+            data.newPassword=$("#password_1").val();
+            console.log(data);
+            var url="reset_pwd";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        alert("修改成功，确认返回登录界面！");
+                    }
+                    else {
+                        alert("修改失败，确认返回登录界面！");
+                    }
+                    window.location.href="../login/login.html";
+                },
+                erro: function (data) {
+                    mail_en = false;
+                    alert("发送失败");
+                }
+
+            });
+        }
+
+        function mail_reset(){
+            if(!password_en){
+                alert("密码输入有误！");
+                return;
+            }
+
+            var data={};
+            data.username=username;
+            data.group=group;
+            data.newPassword=$("#password_2").val();
+            console.log(data);
+            var url="reset_pwd";
+            $.ajax({
+                type: 'post',
+                dataType: "json",
+                data: JSON.stringify(data),
+                url: url,
+                contentType : "application/text",
+                success: function (data) {
+                    if (data.code == 200) {
+                        alert("修改成功，确认返回登录界面！");
+                    }
+                    else {
+                        alert("修改失败，确认返回登录界面！");
+                    }
+                    window.location.href="../login/login.html";
+                },
+                erro: function (data) {
+                    alert("发送失败");
+                }
+
+            });
+
+        }
+
+        $(document).ready(function(){
+            $("#username_1").on("input propertychange",function() {
+                verify_phone();
+            });
+        });
+
+        $(document).ready(function() {
+            $("#group_1").change(function() {
+                verify_phone();
+            })
+        });
+
+        $(document).ready(function(){
+            $("#username_2").on("input propertychange",function() {
+                verify_mail();
+            });
+        });
+
+        $(document).ready(function() {
+            $("#group_2").on("change",function() {
+                verify_mail();
+            })
+        });
+
+        $(document).ready(function() {
+            $("#submit_1").on("click",function(){
+                phone_submit();
+            })
+        });
+
+        $(document).ready(function() {
+            $("#submit_2").on("click",function(){
+                mail_submit();
+            })
+        });
+
+
+        $(document).ready(function() {
+            $("#phonePanel").on("input propertychange","#password_again_1", function () {
+                password_verify_1();
+            });
+        });
+
+        $(document).ready(function() {
+            $("#phonePanel").on("input propertychange","#password_1", function () {
+                password_verify_1();
+            });
+        });
+
+        $(document).ready(function() {
+            $("#mailPanel").on("input propertychange","#password_again_2", function () {
+                password_verify_2();
+            });
+        });
+
+        $(document).ready(function() {
+            $("#mailPanel").on("input propertychange","#password_2", function () {
+                password_verify_2();
+            });
+        });
+
+        $(document).ready(function() {
+            $("#phonePanel").on("click","#reset_1",function(){
+                phone_reset();
+            })
+        });
+
+        $(document).ready(function() {
+            $("#mailPanel").on("click","#reset_2",function(){
+                mail_reset();
+            })
+        });
+
+
+        $(function() {
+            $("#sendMessage").on("click", function () {
+                var InterValObj;
+                var timeCounter;
+                timeCounter = count;
+                var buttonName = "#sendMessage";
+                var phone = $("#phone").val();
+                var url = "send_message";
+                var data = {};
+                data.phone = phone;
+                console.log(data);
+                $.ajax({
+                    type: 'post',
+                    dataType: "json",
+                    data: JSON.stringify(data),
+                    url: url,
+                    contentType : "application/text",
+                    success: function (data){
+                        $("#sendMessage").attr("disabled", true);
+                        $("#sendMessage").val(timeCounter + "秒后重新发送");
+                        InterValObj = window.setInterval(function () {
+                            if (timeCounter == 0) {
+                                window.clearInterval(InterValObj);
+                                $("#sendMessage").removeAttr("disabled");//启用按钮
+                                $("#sendMessage").val("重新发送验证码");
+                            }
+                            else {
+                                timeCounter--;
+                                $("#sendMessage").val(timeCounter + "秒后重新发送");
+                            }
+                        }, 1000);
+                    },
+                    error: function (data) {
+                        alert("发送失败")
+                    }
+                });
+            })
+        });
+
+        $(function(){
+            $("#sendMail").on("click",function(){
+                var InterValObj;
+                var timeCounter;
+                var mailCode="";
+                timeCounter = count;
+                var mail = '<'+$("#mail").val()+'>';
+                if ($("#mail").val() != "") {
+                    for (var i = 0; i < codeLength; i++) {
+                        mailCode += parseInt(Math.random() * 9).toString();
+                    }
+                }
+                var url = "send_mail";
+                var data = {};
+                data.subject = "包头师范学院软件工程课程网站邮件验证";
+                data.body = mailCode;
+                data.mail = mail;
+                console.log(data);
+                $.ajax({
+                    type: 'post',
+                    dataType: "json",
+                    data: JSON.stringify(data),
+                    url: url,
+                    contentType : "application/text",
+                    success: function (data) {
+                        $("#sendMail").attr("disabled", true);
+                        $("#sendMail").val(timeCounter + "秒后重新发送");
+                        InterValObj = window.setInterval(function(){
+                            if(timeCounter == 0){
+                                window.clearInterval(InterValObj);
+                                $("#sendMail").removeAttr("disabled");//启用按钮
+                                $("#sendMail").val("重新发送邮件");
+                            }
+                            else {
+                                timeCounter--;
+                                $("#sendMail").val(timeCounter + "秒后重新发送");
+                            }
+                        }, 1000);
+                    },
+                    error: function (data) {
+                        alert("发送失败")
+                    }
+                });
+            })
+        });
+</script>
+</head>
+<body class="seta-auth">
+<div class="auth-layout">
+    <aside class="auth-aside">
+        <div class="auth-aside__brand">软件工程教学辅助系统</div>
+        <div>
+            <h1 class="auth-aside__title">找回密码<br>继续你的课程</h1>
+            <p class="auth-aside__desc">通过绑定的手机号或邮箱验证身份，即可重设登录密码。</p>
+            <ul class="auth-aside__points">
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>手机短信验证</li>
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>邮箱验证码验证</li>
+                <li><span class="glyphicon glyphicon-ok" aria-hidden="true"></span>验证通过后可自助设置新密码</li>
+            </ul>
+        </div>
+        <div class="auth-aside__foot">包头师范学院 ·《软件需求工程》课程组</div>
+    </aside>
+
+    <main class="auth-main">
+        <div class="auth-card">
+            <h1 class="auth-card__title">找回密码</h1>
+            <p class="auth-card__desc">选择一种验证方式，验证通过后设置新密码</p>
+
+            <div class="tabbable" id="tabs-317129">
+                <ul class="nav nav-tabs">
+                    <li>
+                        <a href="#phonePanel" data-toggle="tab">手机身份验证</a>
+                    </li>
+                    <li class="active">
+                        <a href="#mailPanel" data-toggle="tab">邮箱身份验证</a>
+                    </li>
+                </ul>
+                <div class="tab-content">
+                    <div class="tab-pane" id="phonePanel">
+                        <div class="form-group">
+                            <label for="username_1">用户名</label>
+                            <input type="text" class="form-control" id="username_1" placeholder="请输入用户名">
+                            <span class="help-block" id="phoneResult"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="phoneCode">短信验证码</label>
+                            <div class="seta-flex">
+                                <input type="text" class="form-control seta-grow" id="phoneCode"
+                                       placeholder="收到的短信验证码">
+                                <button type="button" id="sendMessage" class="btn btn-default">发送验证码</button>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label>身份</label>
+                            <div class="seta-choice-group" id="group_1">
+                                <label class="seta-choice">
+                                    <input type="radio" id="group_11" name="group_1" value="teacher" checked>
+                                    <span class="seta-choice__dot"></span>我是老师
+                                </label>
+                                <label class="seta-choice">
+                                    <input type="radio" id="group_12" name="group_1" value="student">
+                                    <span class="seta-choice__dot"></span>我是学生
+                                </label>
+                                <label class="seta-choice">
+                                    <input type="radio" id="group_13" name="group_1" value="ta_assist" checked>
+                                    <span class="seta-choice__dot"></span>助教
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <button type="button" class="btn btn-primary btn-block" id="submit_1">确定</button>
+                        </div>
+                    </div>
+
+                    <div class="tab-pane active" id="mailPanel">
+                        <div class="form-group">
+                            <label for="username_2">用户名</label>
+                            <input type="text" class="form-control" id="username_2" placeholder="请输入用户名">
+                            <span class="help-block" id="mailResult"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="mailCode">邮件验证码</label>
+                            <div class="seta-flex">
+                                <input type="text" class="form-control seta-grow" id="mailCode"
+                                       placeholder="收到的邮件验证码">
+                                <button type="button" id="sendMail" class="btn btn-default">发送验证码</button>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label>身份</label>
+                            <div class="seta-choice-group" id="group_2">
+                                <label class="seta-choice">
+                                    <input type="radio" id="group_21" name="group_2" value="teacher" checked>
+                                    <span class="seta-choice__dot"></span>我是老师
+                                </label>
+                                <label class="seta-choice">
+                                    <input type="radio" id="group_22" name="group_2" value="student">
+                                    <span class="seta-choice__dot"></span>我是学生
+                                </label>
+                                <label class="seta-choice">
+                                    <input type="radio" id="group_23" name="group_2" value="ta_assist">
+                                    <span class="seta-choice__dot"></span>我是助教
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <button type="button" class="btn btn-primary btn-block" id="submit_2">确定</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="auth-card__links">
+                <a href="../login/login.html">返回登录</a>
+                <span>还没有账号？<a href="../register/register.html">立即注册</a></span>
+            </div>
+        </div>
+    </main>
+</div>
+</body>
+</html>

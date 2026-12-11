@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/student/Course_Homework_detail.html?clid=&hid=&type=（作业详情/作答页）
+        由 Course_main.html 的 jump_hw(hid,type_int) 新窗口打开，type: 0=个人离线F / 1=个人在线O / 2=小组G
+  功能：展示作业要求与提交状态，按类型渲染作答区——
+        F/G：文件上传表单；O：选择题/判断题/填空题/简答题逐题渲染（已批改时禁用作答）；
+        已批改显示得分与点评，并给出「查看评分量规与能力画像」入口。
+  接口：GET  /student/Course_Homework_detail      作业+题目（页面加载，返回「作业JSON&&&题目JSON」）
+        POST /student/Course_Homework_uploadOnline 在线作业提交（type=1，answer[i][qid]/answer[i][answer]）
+        POST /student/Course_Homework_uploadOffline 离线/小组作业提交（type=0/2，multipart + hid + type_int）
+  跳转：已批改 → Homework_result.html?hid=；面包屑/导航「首页」→ Course_list.html；
+        「私信」「论坛」「个人中心」「登出」→ ../common/messageManagement/message_manage.html、
+        ../BBS/login、../common/infoModify/student_info_modify.html、../logout/logout
+  后端：HomeworkController#homeworkDetail / #uploadOnline / #uploadOffline
+  说明：提交成功 alert 后调用 window.reload()（浏览器无此方法，实际不会自动刷新）；
+        按钮文案依据后端 hw.result.ifcorrected、hard_ddl 与 ismember（小组作业非组长）三处判定禁用。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>作业详情 · 软件工程教学辅助系统</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="SETA 学生端作业详情：查看作业要求、在线作答或上传作业文件。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+
+    <script lang="javascript">
+        function getQueryString(name) {
+            var reg = new RegExp("(^|&)" + name + "=([^&]*)(&|$)", "i");
+            var r = window.location.search.substr(1).match(reg);
+            if (r != null) return unescape(r[2]); return null;
+        }
+        var clid = getQueryString('clid');
+        var hid = getQueryString('hid');
+        var type_int = getQueryString('type');
+    </script>
+
+    <script>
+        $(document).ready(function(){
+            $.ajax({
+                url:'Course_Homework_detail',
+                type:'GET', //GET
+                async:true,    //或false,是否异步
+                data:{
+                    hid: hid
+                },
+                timeout:5000,    //超时时间
+                dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                beforeSend:function(xhr){
+                },
+                success:function(data,textStatus,jqXHR){
+                    if(data == "fail_no_homework")
+                        alert("不存在该作业!");
+                    else if(data == "fail_no_connection" || data == "fail_select_error" || data == "fail_no_file")
+                        alert("发生未知错误!");
+                    else if(data == "fail_no_user")
+                        alert("没有登陆的学生！");
+                    else{
+                        var questionBlock = createQuestionBlock(data);
+                        document.getElementById("questionList").innerHTML = questionBlock;
+                        if(ifcorrected == 1){
+                            for(var i=0;i<count;i++) {
+                                var obj = document.getElementsByName(nameArray[i].name);
+                                for (var j=0; j < obj.length; j++) {
+                                    obj[j].disabled = true;
+                                }
+                            }
+                        }
+                    }
+                },
+                error:function(xhr,textStatus){
+                    alert("No connect to database!");
+                },
+                complete:function(){
+                }
+            });
+            $("#submitButton").click(function(){
+                if(type_int == 1){
+                    var answer_arr = uploadAnswer();
+                    $.ajax({
+                        url: 'Course_Homework_uploadOnline',
+                        type:'POST', //GET
+                        async:true,    //或false,是否异步
+                        data:{
+                            hid: hid,
+                            answer: answer_arr
+                        },
+                        timeout:5000,    //超时时间
+                        dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                        beforeSend:function(xhr){
+                        },
+                        success:function(data,textStatus,jqXHR){
+                            if(data == "success") {
+                                alert("提交成功！");
+                                window.reload();
+                            }
+                            else alert("提交失败！");
+                        },
+                        error:function(xhr,textStatus){
+                            alert("提交失败!");
+                        },
+                        complete:function(){
+                        }
+                    });
+                }
+                else {
+                    var formData = new FormData($('#uploadForm')[0]);
+                    formData.append("hid", hid);
+                    formData.append("type_int", type_int);
+                    $.ajax({
+                        url: 'Course_Homework_uploadOffline',
+                        type:'POST', //GET
+                        async:true,    //或false,是否异步
+                        data: formData,
+                        cache: false,
+                        processData: false,
+                        contentType: false,
+                        timeout:5000,    //超时时间
+                        dataType:'text',    //返回的数据格式：json/xml/html/script/jsonp/text
+                        beforeSend:function(xhr){
+                        },
+                        success:function(data,textStatus,jqXHR){
+                            if(data == "success") {
+                                alert("提交成功！");
+                                window.reload();
+                            }
+                            else alert("提交失败！");
+                        },
+                        error:function(xhr,textStatus){
+                            alert("提交失败!");
+                        },
+                        complete:function(){
+                        }
+                    });
+                }
+            });
+        });
+    </script>
+
+    <script language="javascript">
+        /* 动态题目卡片在 seta-ui 初始化之后插入，直接取主题图标库渲染内联 SVG */
+        function svgIcon(name) {
+            return (window.SETA && window.SETA.icon) ? window.SETA.icon(name) : "";
+        }
+        var nameArray = new Array();
+        var count = 0;
+        var ifcorrected = 0;
+        function compareTime(startTime,endTime) {
+            var startTimes = startTime.substring(0, 10).split('-');
+            var endTimes = endTime.substring(0, 10).split('-');
+            startTime = startTimes[1] + '-' + startTimes[2] + '-' + startTimes[0] + ' ' + startTime.substring(10, 19);
+            endTime = endTimes[1] + '-' + endTimes[2] + '-' + endTimes[0] + ' ' + endTime.substring(10, 19);
+            var thisResult = (Date.parse(endTime) - Date.parse(startTime)) / 3600 / 1000;
+            if (thisResult < 0) {
+                return false;
+            } else if (thisResult >= 0) {
+                return true;
+            }
+        }
+        function getNowFormatDate() {
+            var date = new Date();
+            var seperator1 = "-";
+            var seperator2 = ":";
+            var month = date.getMonth() + 1;
+            var strDate = date.getDate();
+            if (month >= 1 && month <= 9) {
+                month = "0" + month;
+            }
+            if (strDate >= 0 && strDate <= 9) {
+                strDate = "0" + strDate;
+            }
+            var currentdate = date.getFullYear() + seperator1 + month + seperator1 + strDate
+                    + " " + date.getHours() + seperator2 + date.getMinutes()
+                    + seperator2 + date.getSeconds();
+            return currentdate;
+        }
+        function createQuestionBlock(data){
+            var hw = eval('(' + data.split("&&&")[0] + ')');
+            var questionBlock = "";
+            if(hw.result != null && hw.result.ifcorrected == 1) {
+                document.getElementById("submitButton").disabled = true;
+                document.getElementById("submitButton").innerHTML = "作业已批改无法提交";
+                ifcorrected = hw.result.ifcorrected;
+            }
+            else {
+                if(compareTime(getNowFormatDate(),hw.hard_ddl) == false){
+                    document.getElementById("submitButton").disabled = true;
+                    document.getElementById("submitButton").innerHTML = "超过终止时间无法提交";
+                }
+            }
+            if(hw.ismember == 1 && hw.type == 'G'){
+                document.getElementById("submitButton").disabled = true;
+                document.getElementById("submitButton").innerHTML = "只有小组组长能够提交";
+            }
+            var question = eval('(' + data.split("&&&")[1] + ')');
+            var typeString, resultString;
+            if(hw.type == 'F'){
+                typeString = "个人离线作业";
+            }
+            else if(hw.type == 'O'){
+                typeString = "个人在线作业";
+            }
+            else if(hw.type == 'G'){
+                typeString = "小组作业";
+            }
+            if(hw.result == null) {
+                resultString = "未完成";
+            }
+            else if(0 == hw.result.ifcorrected){
+                resultString = "未批改";
+            }
+            else {
+                resultString = "已批改";
+            }
+
+            $("#hwhead").text(hw.name);
+            $("#describe").append("<p class='seta-flex seta-mb'>" +
+                    "<span class='seta-chip seta-chip--primary'>" + typeString + "</span>" +
+                    "<span class='seta-chip'>" + resultString + "</span>" +
+                    "</p>");
+            $("#describe").append("<p><strong>开始时间：</strong>"+hw.begin_t+"&nbsp;&nbsp;&nbsp;&nbsp;"+"<strong>作业类型：</strong>"+typeString+"</p>");
+            $("#describe").append("<p><strong>截止时间：</strong>"+hw.end_t+"&nbsp;&nbsp;&nbsp;&nbsp;"+"<strong>作业比重：</strong>"+"卷面分值"+hw.score_face+" 占总评分"+parseInt(hw.score_weight*100)+"分"+"</p>");
+            $("#describe").append("<p><strong>终止时间：</strong>"+hw.hard_ddl+"&nbsp;&nbsp;&nbsp;&nbsp;"+"<strong>作业状态：</strong>"+resultString+"</p>");
+
+            if(hw.result!=null){
+                var html = "";
+                html="<p><strong>提交时间：</strong>"+hw.result.uploadtime+"&nbsp;&nbsp;&nbsp;&nbsp;";
+                if(1 == hw.result.ifcorrected){
+                    html+="<strong>作业得分：</strong>"+hw.result.score+"</p>";
+                    html+="<p><strong>作业点评：</strong></p>";
+                    html+="<p>"+hw.result.comment;
+                    html+="</p><p><a class='btn btn-info btn-sm' href='Homework_result.html?hid="+hid+"'>查看评分量规与能力画像</a></p>";
+                }
+                html+="</p>";
+                $("#describe").append(html);
+            }
+
+            questionBlock = questionBlock + questionString(question, hw.type);
+
+            return questionBlock;
+        }
+        function questionString(question, type){
+            var string = "", j;
+            if(type == 'F') {
+                string = string +
+                        "<article class='seta-card'>" +
+                        "  <div class='seta-card__head'>" +
+                        "    <h3 class='seta-card__title'>" + svgIcon('file') + question.name + "</h3>" +
+                        "  </div>" +
+                        "  <div class='seta-card__body'>" +
+                        "    <p>" + question.describe +"</p>" +
+                        "    <form name='uploadForm' id='uploadForm' enctype='multipart/form-data'>" +
+                        "      <div class='form-group seta-mb-0'>" +
+                        "        <label for='file'>上传作业文件</label>" +
+                        "        <input type='file' name='file' id='file' class='form-control'>" +
+                        "        <span class='help-block'>支持文档、压缩包等常见格式，提交后不可修改。</span>" +
+                        "      </div>" +
+                        "    </form>" +
+                        "  </div>" +
+                        "</article>";
+            }
+            else if(type == 'G'){
+                string = string +
+                        "<article class='seta-card'>" +
+                        "  <div class='seta-card__head'>" +
+                        "    <h3 class='seta-card__title'>" + svgIcon('file') + question.name + "</h3>" +
+                        "  </div>" +
+                        "  <div class='seta-card__body'>" +
+                        "    <p>" + question.describe +"</p>" +
+                        "    <form name='uploadForm' id='uploadForm' enctype='multipart/form-data'>" +
+                        "      <div class='form-group seta-mb-0'>" +
+                        "        <label for='file'>上传小组作业文件</label>" +
+                        "        <input type='file' name='file' id='file' class='form-control'>" +
+                        "        <span class='help-block'>由小组组长统一提交，组员无需重复上传。</span>" +
+                        "      </div>" +
+                        "    </form>" +
+                        "  </div>" +
+                        "</article>";
+            }
+            else if(type == 'O'){
+                for(var i = 0;i < question.length;i++){
+                    switch (question[i].type){
+                        case '0':
+                            string = string +
+                                    "<article class='seta-card'>" +
+                                    "  <div class='seta-card__head'>" +
+                                    "    <h3 class='seta-card__title'>" + question[i].name + "</h3>" +
+                                    "  </div>" +
+                                    "  <div class='seta-card__body'>" +
+                                    "    <p>" + question[i].describe +"</p>" +
+                                    "    <div class='seta-choice-group'>";
+                            if(question[i].answer == 'A')
+                                string = string +
+                                        "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='A' checked><span class='seta-choice__dot'></span>" + question[i].choice_A + "</label>";
+                            else string = string +
+                                    "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='A'><span class='seta-choice__dot'></span>" + question[i].choice_A + "</label>";
+                            if(question[i].answer == 'B')
+                                string = string +
+                                        "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='B' checked><span class='seta-choice__dot'></span>" + question[i].choice_B + "</label>";
+                            else string = string +
+                                    "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='B'><span class='seta-choice__dot'></span>" + question[i].choice_B + "</label>";
+                            if(question[i].answer == 'C')
+                                string = string +
+                                        "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='C' checked><span class='seta-choice__dot'></span>" + question[i].choice_C + "</label>";
+                            else string = string +
+                                    "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='C'><span class='seta-choice__dot'></span>" + question[i].choice_C + "</label>";
+                            if(question[i].answer == 'D')
+                                string = string +
+                                        "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='D' checked><span class='seta-choice__dot'></span>" + question[i].choice_D + "</label>";
+                            else string = string +
+                                    "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='D'><span class='seta-choice__dot'></span>" + question[i].choice_D + "</label>";
+                            string = string +
+                                    "    </div>" +
+                                    "  </div>";
+                            if(question[i].ans_score != null){
+                                string = string +
+                                        "  <div class='seta-card__foot'>" + "<span class='seta-muted seta-tiny'>分数：" + question[i].score + "&nbsp;&nbsp;得分：" + question[i].ans_score + "</span></div>" +
+                                        "</article>";
+                            }
+                            else string = string +
+                                    "  <div class='seta-card__foot'>" + "<span class='seta-muted seta-tiny'>分数：" + question[i].score + "</span></div>" +
+                                    "</article>";
+                            break;
+                        case '1':
+                            string = string +
+                                    "<article class='seta-card'>" +
+                                    "  <div class='seta-card__head'>" +
+                                    "    <h3 class='seta-card__title'>" + question[i].name + "</h3>" +
+                                    "  </div>" +
+                                    "  <div class='seta-card__body'>" +
+                                    "    <p>" + question[i].describe +"</p>" +
+                                    "    <div class='seta-choice-group'>";
+                            if(question[i].answer == 'T')
+                                string = string +
+                                        "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='T' checked><span class='seta-choice__dot'></span>True</label>";
+                            else string = string +
+                                    "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='T'><span class='seta-choice__dot'></span>True</label>";
+                            if(question[i].answer == 'F')
+                                string = string +
+                                        "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='T' checked><span class='seta-choice__dot'></span>False</label>";
+                            else string = string +
+                                    "<label class='seta-choice'><input name='" + question[i].qid + "' type='radio' value='T'><span class='seta-choice__dot'></span>False</label>";
+                            string = string +
+                                    "    </div>" +
+                                    "  </div>";
+                            if(question[i].ans_score != null){
+                                string = string +
+                                        "  <div class='seta-card__foot'>" + "<span class='seta-muted seta-tiny'>分数：" + question[i].score + "&nbsp;&nbsp;得分：" + question[i].ans_score + "</span></div>" +
+                                        "</article>";
+                            }
+                            else string = string +
+                                    "  <div class='seta-card__foot'>" + "<span class='seta-muted seta-tiny'>分数：" + question[i].score + "</span></div>" +
+                                    "</article>";
+                            break;
+                        case '2':
+                            var array = question[i].describe.split("{block}");
+                            var answer_array = null;
+                            if(question[i].answer != null)
+                                answer_array = question[i].answer.split("|||");
+                            var describe = array[0];
+                            for(j = 1;j < array.length;j++){
+                                describe = describe + "<textarea name='" + question[i].qid + "' class='form-control seta-blank' rows='1'>";
+                                if(null != answer_array && null != answer_array[j - 1])
+                                    describe = describe + answer_array[j - 1];
+                                describe = describe + "</textarea>" + array[j];
+                            }
+                            string = string +
+                                    "<article class='seta-card'>" +
+                                    "  <div class='seta-card__head'>" +
+                                    "    <h3 class='seta-card__title'>" + question[i].name + "</h3>" +
+                                    "  </div>" +
+                                    "  <div class='seta-card__body'>" +
+                                    "    <p>" + describe +"</p>" +
+                                    "  </div>";
+                            if(question[i].ans_score != null){
+                                string = string +
+                                        "  <div class='seta-card__foot'>" + "<span class='seta-muted seta-tiny'>分数：" + question[i].score + "&nbsp;&nbsp;得分：" + question[i].ans_score + "</span></div>" +
+                                        "</article>";
+                            }
+                            else string = string +
+                                    "  <div class='seta-card__foot'>" + "<span class='seta-muted seta-tiny'>分数：" + question[i].score + "</span></div>" +
+                                    "</article>";
+                            break;
+                        case '3':
+                            string = string +
+                                    "<article class='seta-card'>" +
+                                    "  <div class='seta-card__head'>" +
+                                    "    <h3 class='seta-card__title'>" + question[i].name + "</h3>" +
+                                    "  </div>" +
+                                    "  <div class='seta-card__body'>" +
+                                    "    <p>" + question[i].describe +"</p>" +
+                                    "    <textarea name='" + question[i].qid + "' class='form-control' rows='5'>";
+                            if(question[i].answer != null)
+                                string = string + question[i].answer;
+                            string = string +
+                                    "</textarea>" +
+                                    "  </div>";
+                            if(question[i].ans_score != null){
+                                string = string +
+                                        "  <div class='seta-card__foot'>" + "<span class='seta-muted seta-tiny'>分数：" + question[i].score + "&nbsp;&nbsp;得分：" + question[i].ans_score + "</span></div>" +
+                                        "</article>";
+                            }
+                            else string = string +
+                                    "  <div class='seta-card__foot'>" + "<span class='seta-muted seta-tiny'>分数：" + question[i].score + "</span></div>" +
+                                    "</article>";
+                            break;
+                    }
+                    nameArray[count] = new nameList(question[i].type, question[i].qid);
+                    count++;
+                }
+            }
+            return string;
+        }
+        function nameList(type, name) {
+            this.type = type;
+            this.name = name;
+        }
+        function Answer(qid, answer) {
+            this.qid = qid;
+            this.answer = answer;
+        }
+        function uploadAnswer(){
+            var arr = new Array();
+            var j, obj, empty = false;
+            for(var i = 0;i < count;i++){
+                obj = document.getElementsByName(nameArray[i].name);
+                switch(nameArray[i].type){
+                    case '0':
+                        for(j=0;j<4;j++){
+                            if(obj[j].checked){
+                                arr[i] = new Answer(nameArray[i].name, obj[j].value);
+                                break;
+                            }
+                        }
+                        if(j == 4) {
+                            arr[i] = new Answer(nameArray[i].name, null);
+                            empty = true;
+                        }
+                        break;
+                    case '1':
+                        for(j=0;j<2;j++){
+                            if(obj[j].checked){
+                                arr[i] = new Answer(nameArray[i].name, obj[j].value);
+                                break;
+                            }
+                        }
+                        if(j == 2) {
+                            arr[i] = new Answer(nameArray[i].name, null);
+                            empty = true;
+                        }
+                        break;
+                    case '2':
+                        var content = obj[0].value;
+                        for(j=1;j<obj.length;j++){
+                            if(obj[j].value == "" || obj[j].value == null){
+                                empty = true;
+                            }
+                            content = content + "|||" + obj[j].value;
+                        }
+                        arr[i] = new Answer(nameArray[i].name, content);
+                        break;
+                    case '3':
+                        if(obj[0].value == "" || obj[0].value == null){
+                            empty = true;
+                            arr[i] = new Answer(nameArray[i].name, null);
+                        }
+                        else arr[i] = new Answer(nameArray[i].name, obj[0].value);
+                        break;
+                }
+            }
+            if(empty)
+                alert("注意：尚有题目未作答！");
+            return arr;
+        }
+    </script>
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="Course_list.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li><a href="Course_list.html"><span class="glyphicon glyphicon-home"></span>首页</a></li>
+                <li><a href="../common/messageManagement/message_manage.html"><span class="glyphicon glyphicon-envelope"></span>私信</a></li>
+                <li><a href="../BBS/login"><span class="glyphicon glyphicon-comment"></span>论坛</a></li>
+                <li><a href="../common/infoModify/student_info_modify.html"><span class="glyphicon glyphicon-user"></span>个人中心</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container seta-mt">
+
+        <ul class="breadcrumb">
+            <li><a href="Course_list.html">首页</a></li>
+            <li class="active">作业详情</li>
+        </ul>
+
+        <!-- ======================= 作业信息 ======================= -->
+        <section class="seta-card">
+            <div class="seta-card__head">
+                <h1 class="seta-card__title" id="hwhead"></h1>
+            </div>
+            <div class="seta-card__body" id="describe"></div>
+        </section>
+
+        <div class="seta-section">
+            <div>
+                <span class="seta-section__eyebrow">Questions</span>
+                <h2 class="seta-section__title">作业题目</h2>
+                <p class="seta-section__desc">请逐题完成，确认无误后点击页面底部的提交按钮。</p>
+            </div>
+        </div>
+
+        <div id="questionList">
+            <div class="seta-empty">
+                <div class="seta-empty__icon"><span class="glyphicon glyphicon-clipboard"></span></div>
+                <div class="seta-empty__title">正在加载作业题目…</div>
+                <p class="seta-mb-0">题目加载完成后即可在线作答。</p>
+            </div>
+        </div>
+
+        <!-- ======================= 提交 ======================= -->
+        <div class="seta-card seta-mt">
+            <div class="seta-card__body seta-flex seta-flex--between">
+                <span class="seta-muted seta-tiny">提交后可在课程主页查看批改结果与教师点评。</span>
+                <button class="btn btn-primary" type="button" id="submitButton">提交作业</button>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <h4>软件工程教学辅助系统</h4>
+                <p>
+                    成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+</body>
+</html>

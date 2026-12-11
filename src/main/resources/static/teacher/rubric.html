@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<!--
+  ==========================================================================
+  页面：/teacher/rubric.html（教师 / 助教端「量规化作业评价」）
+  角色：教师或助教（助教需具备 p_hw_review 或 p_hw_modify 权限位；设计/保存/删除量规另需 p_hw_modify）。
+  功能：顶部按「课程 → 教学班 → 作业」三级联动选定一次作业，然后在三个页签中操作：
+        ① 设计量规：量规名称/总分/说明 + 评分维度（满分、权重、档位名称与档位说明），
+           可套用「软件工程报告 / 课程项目代码 / 项目答辩」三套内置模板后保存；
+        ② 逐项评分：学生提交列表与评分进度，点「批改」打开逐项评分面板，可用快捷档位或手填得分，
+           实时预览折算总分，支持「保存评分」「保存并发布该生成绩」「全部发布成绩」；
+        ③ 数据分析：各维度平均得分率柱状图、总成绩五档分布、同教学班历次平均得分率趋势、
+           薄弱评分点（得分率最低三项）、按小组的平均分对比。
+  接口：GET  /rubric/teacher/detail?hid=     作业信息 + 量规 + 分项 + 提交/已评份数
+        POST /rubric/teacher/save            保存量规（hid/name/total_score/description/items）
+        POST /rubric/teacher/delete          删除量规（hid）
+        GET  /rubric/teacher/students?hid=   学生提交列表与评分进度
+        GET  /rubric/teacher/scores?rid=     单条提交的分项得分回显
+        POST /rubric/teacher/score           保存分项评分并返回折算总分（rid/comment/items）
+        POST /rubric/teacher/publish         把折算总分写回 hw_result（hid，可带 rids）
+        GET  /rubric/teacher/analysis?hid=   分项统计 / 分布 / 小组 / 趋势
+        上游联动（既有模块）：POST /teacher/info（课程）、/teacher/course（教学班）、
+        /teacher/homework/list（作业）
+  跳转：导航「我的课程」→ teacher-center.html；「课表」→ ../timetable.html；「量规化评价」→ 本页；
+        「登出」→ ../logout/logout；登录失效（code 410）→ ../common/login/login.html。
+  后端：RubricController（上述 8 个端点）+ RubricService（折算与统计）+ RubricResponseAdvice（错误码转 JSON）；
+        数据表：rubric、rubric_item、hw_score_item、hw_result、homework、class、course、attend、study_group。
+  脚本：/js/rubric-teacher.js 负责全部交互，/js/seta-chart.js 提供柱状图与折线图。
+  ==========================================================================
+-->
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>量规化作业评价 · 软件工程教学辅助系统</title>
+    <meta name="description" content="量规化作业评价：分项评分、档位说明、能力画像与教学分析。">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="teacher-center.html">软件工程教学辅助系统</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li><a href="teacher-center.html"><span class="glyphicon glyphicon-home"></span>我的课程</a></li>
+                <li><a href="../timetable.html"><span class="glyphicon glyphicon-calendar"></span>课表</a></li>
+                <li class="active"><a href="rubric.html"><span class="glyphicon glyphicon-list-alt"></span>量规化评价</a></li>
+                <li><a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<main class="seta-main">
+    <div class="container seta-mt">
+
+        <ul class="breadcrumb">
+            <li><a href="teacher-center.html">我的课程</a></li>
+            <li class="active">量规化作业评价</li>
+        </ul>
+
+        <div id="toast" class="alert" style="display:none"></div>
+
+        <!-- ======================= 版块标题 ======================= -->
+        <div class="seta-section">
+            <div>
+                <span class="seta-section__eyebrow">Rubric Assessment</span>
+                <h1 class="seta-section__title">量规化作业评价</h1>
+                <p class="seta-section__desc">
+                    把一次作业的总分拆成「评分维度 + 档位说明 + 权重」，逐项打分后自动折算总分；
+                    学生可看到扣分依据与能力雷达图。
+                </p>
+            </div>
+        </div>
+
+        <!-- ======================= 选择课程 / 班级 / 作业 ======================= -->
+        <div class="seta-card">
+            <div class="seta-card__body">
+                <div class="row">
+                    <div class="col-md-3 col-sm-6">
+                        <div class="form-group seta-mb-0">
+                            <label for="courseSel">课程</label>
+                            <select id="courseSel" class="form-control"></select>
+                        </div>
+                    </div>
+                    <div class="col-md-3 col-sm-6">
+                        <div class="form-group seta-mb-0">
+                            <label for="classSel">教学班</label>
+                            <select id="classSel" class="form-control"></select>
+                        </div>
+                    </div>
+                    <div class="col-md-3 col-sm-6">
+                        <div class="form-group seta-mb-0">
+                            <label for="hwSel">作业</label>
+                            <select id="hwSel" class="form-control"></select>
+                        </div>
+                    </div>
+                    <div class="col-md-3 col-sm-6">
+                        <div class="form-group seta-mb-0">
+                            <label>当前作业</label>
+                            <p class="form-control-static seta-muted seta-tiny" id="hwMeta"></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 页签 ======================= -->
+        <ul class="nav nav-tabs seta-mt" role="tablist">
+            <li role="presentation" class="active"><a href="#tab-design" role="tab" data-toggle="tab">① 设计量规</a></li>
+            <li role="presentation"><a href="#tab-grade" role="tab" data-toggle="tab">② 逐项评分</a></li>
+            <li role="presentation"><a href="#tab-analysis" role="tab" data-toggle="tab">③ 数据分析</a></li>
+        </ul>
+
+        <div class="tab-content">
+            <!-- ================= 设计量规 ================= -->
+            <div id="tab-design" class="tab-pane active">
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title">
+                            <span class="glyphicon glyphicon-edit"></span>量规设计
+                            <span id="rubricState" class="seta-tiny"></span>
+                        </h3>
+                        <div class="seta-flex">
+                            <select id="templateSel" class="form-control input-sm" style="width:auto">
+                                <option value="report">模板：软件工程报告</option>
+                                <option value="code">模板：课程项目代码</option>
+                                <option value="defense">模板：项目答辩</option>
+                            </select>
+                            <button id="applyTemplate" class="btn btn-sm btn-default" type="button">应用模板</button>
+                            <button id="saveRubric" class="btn btn-sm btn-primary" type="button">保存量规</button>
+                            <button id="deleteRubric" class="btn btn-sm btn-danger" type="button">删除量规</button>
+                        </div>
+                    </div>
+                    <div class="seta-card__body">
+                        <div class="row">
+                            <div class="col-sm-5">
+                                <div class="form-group">
+                                    <label for="rubricName">量规名称</label>
+                                    <input id="rubricName" class="form-control" placeholder="例如：软件工程报告评分量规">
+                                </div>
+                            </div>
+                            <div class="col-sm-2">
+                                <div class="form-group">
+                                    <label for="rubricTotal">总分</label>
+                                    <input id="rubricTotal" type="number" min="1" max="1000" class="form-control" value="100">
+                                </div>
+                            </div>
+                            <div class="col-sm-5">
+                                <div class="form-group">
+                                    <label for="rubricDesc">说明（可选）</label>
+                                    <input id="rubricDesc" class="form-control" placeholder="适用作业类型、使用说明等">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="seta-table-card seta-mb-0">
+                            <div class="table-responsive">
+                                <table class="table table-hover">
+                                    <thead>
+                                    <tr>
+                                        <th style="width:45%">评分维度</th>
+                                        <th style="width:15%">满分</th>
+                                        <th style="width:15%">权重</th>
+                                        <th style="width:25%">操作</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody id="itemRows"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="seta-flex seta-mt">
+                            <button id="addItem" class="btn btn-default" type="button">
+                                <span class="glyphicon glyphicon-plus"></span>添加评分项
+                            </button>
+                        </div>
+                        <p class="help-block">
+                            折算规则：各维度得分率按权重加权后乘以总分。例如「需求 18/20（权重1）」「设计 24/30（权重1）」，
+                            其余为 0，则折算总分为 (0.9+0.8)/2×100 = 85。
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= 逐项评分 ================= -->
+            <div id="tab-grade" class="tab-pane">
+                <div class="seta-table-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-check"></span>学生提交与评分进度</h3>
+                        <div class="seta-flex">
+                            <button id="refreshStudents" class="btn btn-sm btn-default" type="button">
+                                <span class="glyphicon glyphicon-refresh"></span>刷新
+                            </button>
+                            <button id="publishAll" class="btn btn-sm btn-primary" type="button">全部发布成绩</button>
+                        </div>
+                    </div>
+                    <div class="seta-card__body">
+                        <div id="gradeTip" class="alert alert-warning" style="display:none"></div>
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                <tr>
+                                    <th>学号</th>
+                                    <th>姓名</th>
+                                    <th>类型</th>
+                                    <th>提交时间</th>
+                                    <th>评分进度</th>
+                                    <th>折算总分</th>
+                                    <th>状态</th>
+                                    <th>操作</th>
+                                </tr>
+                                </thead>
+                                <tbody id="studentRows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="gradePanel" class="seta-card" style="display:none">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-edit"></span>逐项评分</h3>
+                        <span id="gradeStudent" class="seta-muted seta-tiny"></span>
+                    </div>
+                    <div class="seta-card__body">
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                <tr>
+                                    <th style="width:28%">评分维度</th>
+                                    <th style="width:30%">快捷档位</th>
+                                    <th style="width:12%">得分</th>
+                                    <th style="width:30%">扣分说明</th>
+                                </tr>
+                                </thead>
+                                <tbody id="gradeRows"></tbody>
+                            </table>
+                        </div>
+                        <div class="form-group">
+                            <label for="gradeComment">总评语（学生可见）</label>
+                            <textarea id="gradeComment" class="form-control" rows="2" maxlength="200"></textarea>
+                        </div>
+                        <div class="alert alert-info seta-mb" id="gradePreview"></div>
+                        <div class="seta-flex seta-flex--end">
+                            <button id="saveScore" class="btn btn-default" type="button">保存评分</button>
+                            <button id="saveAndPublish" class="btn btn-primary" type="button">保存并发布该生成绩</button>
+                            <button id="closeGrade" class="btn btn-link" type="button">关闭</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= 数据分析 ================= -->
+            <div id="tab-analysis" class="tab-pane">
+                <div class="seta-card">
+                    <div class="seta-card__head">
+                        <h3 class="seta-card__title"><span class="glyphicon glyphicon-stats"></span>教学分析</h3>
+                        <button id="refreshAnalysis" class="btn btn-sm btn-default" type="button">
+                            <span class="glyphicon glyphicon-refresh"></span>刷新
+                        </button>
+                    </div>
+                    <div class="seta-card__body">
+                        <div id="analysisEmpty" class="alert alert-info" style="display:none">该作业尚未保存量规，暂无分析数据。</div>
+                        <div id="analysisBody">
+                            <div class="row seta-mb">
+                                <div class="col-sm-3">
+                                    <div class="stat-card">
+                                        <span class="stat-card__icon"><span class="glyphicon glyphicon-user"></span></span>
+                                        <div><div class="stat-card__value" id="anTotal">0</div><div class="stat-card__label">提交人数</div></div>
+                                    </div>
+                                </div>
+                                <div class="col-sm-3">
+                                    <div class="stat-card">
+                                        <span class="stat-card__icon"><span class="glyphicon glyphicon-check"></span></span>
+                                        <div><div class="stat-card__value" id="anGraded">0</div><div class="stat-card__label">已发布成绩</div></div>
+                                    </div>
+                                </div>
+                                <div class="col-sm-3">
+                                    <div class="stat-card">
+                                        <span class="stat-card__icon"><span class="glyphicon glyphicon-stats"></span></span>
+                                        <div><div class="stat-card__value" id="anAvg">0</div><div class="stat-card__label">平均分</div></div>
+                                    </div>
+                                </div>
+                                <div class="col-sm-3">
+                                    <div class="stat-card">
+                                        <span class="stat-card__icon"><span class="glyphicon glyphicon-target"></span></span>
+                                        <div><div class="stat-card__value" id="anRate">0%</div><div class="stat-card__label">平均得分率</div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <h4>各评分维度平均得分率</h4>
+                                    <canvas id="itemChart" class="chart"></canvas>
+                                </div>
+                                <div class="col-md-6">
+                                    <h4>总成绩分布</h4>
+                                    <canvas id="distChart" class="chart"></canvas>
+                                </div>
+                            </div>
+
+                            <div class="row">
+                                <div class="col-md-7">
+                                    <h4>同一教学班历次作业平均得分率</h4>
+                                    <canvas id="trendChart" class="chart"></canvas>
+                                </div>
+                                <div class="col-md-5">
+                                    <h4>薄弱评分点</h4>
+                                    <ul id="weakList" class="seta-list weak-list"></ul>
+                                    <h4 class="seta-mt">小组对比</h4>
+                                    <div class="seta-table-card seta-mb-0">
+                                        <div class="table-responsive">
+                                            <table class="table">
+                                                <thead><tr><th>小组</th><th>人数</th><th>平均分</th></tr></thead>
+                                                <tbody id="groupRows"></tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-5 col-sm-12">
+                <h4>软件工程教学辅助系统</h4>
+                <p>课程通知、教学资料、作业管理、小组协作与在线答疑的一体化教学空间。</p>
+                <p class="seta-tiny">成员组成：崔杰伦 / 刘志波 / 段美卉 / 朱梓琪 / 于欣哲</p>
+            </div>
+            <div class="col-md-3 col-sm-4">
+                <h4>课外学习</h4>
+                <ul class="list-unstyled">
+                    <li><a href="http://www.softwareengineerinsider.com/" target="_blank" rel="noopener">Software Engineer Insider</a></li>
+                    <li><a href="http://www.tutorialspoint.com/cmmi/" target="_blank" rel="noopener">SEI CMMI Tutorial</a></li>
+                </ul>
+            </div>
+            <div class="col-md-4 col-sm-4">
+                <h4>友情链接</h4>
+                <ul class="list-unstyled">
+                    <li><a href="https://jwc.bttc.edu.cn/" target="_blank" rel="noopener">包头师范学院教务系统</a></li>
+                    <li><a href="https://xxkxyjsxy.bttc.edu.cn/" target="_blank" rel="noopener">信息科学与技术学院</a></li>
+                </ul>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+
+<script src="/js/seta-chart.js"></script>
+<script src="/js/rubric-teacher.js"></script>
+</body>
+</html>

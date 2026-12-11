@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!-- 导入选课名单 admin/admin_course_student_insert（课程班级导入选课名单上传页，
+     表单 multipart 提交到 admin_course_student_insert1，字段名 file） -->
+<!--
+  ==========================================================================
+  页面：/admin/admin_course_student_insert?id1=coid&id2=clid（导入选课名单，
+        模板 templates/admin/admin_course_student_insert.html）
+  角色：管理员（未登录 302 回 /admin/index）
+  功能：单文件上传表单（method=post、enctype=multipart/form-data、input type=file name=file），
+        为当前班级批量导入选课名单；coid/clid 由后端从 URL 参数写入 session，表单不携带班级参数。
+        无 AJAX、无前端校验（未选文件直接提交也能到后端）。
+  接口：GET  /admin/admin_course_student_insert?id1=&id2=   本页（写 session.coid / session.clid）
+        POST /admin/admin_course_student_insert1           上传处理（Excel 第 1 行表头，A 列学号）
+  跳转：成功 → alert('添加学生成功') 回 admin_course_detail?id1=coid
+        未选文件或解析失败 → alert('Error!') 回同一页
+        「返回课程列表」admin_course
+  后端：AdminCourseController#studentInsertPage / #studentInsert1
+        （解析与写库由 AdminExcelImportService#importAttendList 完成）
+  数据表：student（按 username 查 sid）、attend（insert sid/clid/gid=null，已存在则跳过）
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <!-- 管理端导航窄屏折叠规则（由片段统一提供） -->
+    <th:block th:replace="admin/fragments :: navbarStyle"></th:block>
+    <title>导入选课名单 · 软件工程教学辅助系统</title>
+</head>
+
+<body th:with="setaActive='course'">
+    <nav th:replace="admin/fragments :: navbar"></nav>
+
+    <main class="seta-main">
+        <div class="container">
+            <ul class="breadcrumb">
+                <li><a href="admin_main">管理后台</a></li>
+                <li><a href="admin_course">课程管理</a></li>
+                <li class="active">导入选课名单</li>
+            </ul>
+
+            <div class="seta-section">
+                <div>
+                    <span class="seta-section__eyebrow">Enrollment</span>
+                    <h2 class="seta-section__title">导入选课名单</h2>
+                    <p class="seta-section__desc">为当前班级批量导入学生名单文件。</p>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-md-8">
+                    <div class="seta-card">
+                        <div class="seta-card__head">
+                            <h3 class="seta-card__title"><span class="glyphicon glyphicon-upload" aria-hidden="true"></span>名单文件</h3>
+                        </div>
+                        <form method="post" action="admin_course_student_insert1" role="form" enctype="multipart/form-data">
+                            <div class="seta-card__body">
+                                <div class="alert alert-info">
+                                    <span class="glyphicon glyphicon-info-sign" aria-hidden="true"></span>
+                                    请选择包含学生学号的名单文件后提交，系统会将名单导入到当前班级。
+                                </div>
+                                <div class="form-group seta-mb-0">
+                                    <label for="course-student-file">选择文件</label>
+                                    <input type="file" class="form-control" id="course-student-file" name="file">
+                                </div>
+                            </div>
+                            <div class="seta-card__foot">
+                                <a class="btn btn-default" href="admin_course">返回课程列表</a>
+                                <button type="submit" class="btn btn-primary">
+                                    <span class="glyphicon glyphicon-ok" aria-hidden="true"></span>提交
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div th:replace="admin/fragments :: footer"></div>
+
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+
+</body>
+
+</html>

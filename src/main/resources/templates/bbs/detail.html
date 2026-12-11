@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<!-- 帖子详情：group_post/homework_post 两种帖 + 楼层分页展示 -->
+<!--
+  ==========================================================================
+  页面：/BBS/detail（帖子详情，Thymeleaf 模板 templates/bbs/detail.html）
+  角色：已登录的学生/教师（BBS 会话 id/name/identity；未登录 alert('请先登录') 跳 login.html）
+  功能：展示单个帖子的标题、热度、作者、发布时间、所属小组（type=group）或课程（type=homework）、正文；
+        下方按楼层顺序（order by ref_count）每页 5 条展示回复，“回复此楼”可引用某楼层形成楼中楼；
+        正文下方“回复帖子”打开回复弹窗，canDelete 为真时显示“删除帖子”。
+  接口：GET  /BBS/detail?type=group|homework&post_id=&page=   本页数据
+                                   （BbsPageController#detail → title/content/postUname/postDate/hotness/
+                                    gname/coname/canDelete/floors/postId/type）
+        POST /BBS/reply     回复弹窗（#submit_button 用 JS 动态拼表单：reply_text/post_id/post_type，
+                                楼中楼再加 ref_fid；表单模板 #reply_text 也指向 reply）
+        GET  /BBS/delete    “删除帖子”（delType=post&entry={type}&id={postId}&back=index）
+        GET  /BBS/returnCenter 导航“返回个人中心”
+        GET  /BBS/myposts、/BBS/myreply 下拉菜单“帖子管理”
+  跳转：面包屑“课程论坛” → index；回复成功 → alert('回复成功~') 后 history.go(-1) 留在本页；
+        删除成功 → alert 后 index；页面内无上一页/下一页链接，翻页需手工改地址栏 page 参数
+  后端：BbsPageController#detail（含 queryFloors 分页与 quoteLine 楼中楼引用）、
+        BbsActionController#reply、BbsActionController#delete
+  ==========================================================================
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <link rel="icon" type="image/png" href="/img/logo.png">
+    <meta charset="UTF-8">
+    <title>帖子详情 · 课程论坛</title>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <!-- 统一前端资源：本地 Bootstrap + SETA 主题（不依赖外部 CDN） -->
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/seta-theme.css" rel="stylesheet">
+    <script src="/js/jquery.min.js"></script>
+    <script src="/js/bootstrap.min.js"></script>
+    <script src="/js/seta-ui.js" defer></script>
+    <script type="text/javascript">
+        // 当前正在回复的楼层（楼中楼）
+        var currentRefFid = '';
+
+        $(document).ready(function(){
+            $('#submit_button').click(function(){
+                var text_val = $.trim($('#reply_text').val());
+                var postid_val = $.trim($('#post_id').val());
+                var posttype_val = $.trim($('#post_type').val());
+
+                var form = $('<form></form>');
+                form.attr('action', 'reply');
+                form.attr('method', 'POST');
+
+                var text_input = $('<input type="text" name="reply_text" />');
+                var postid_input = $('<input type="text" name="post_id" />');
+                var posttype_input = $('<input type="text" name="post_type" />')
+                text_input.attr('value', text_val);
+                postid_input.attr('value', postid_val);
+                posttype_input.attr('value', posttype_val);
+                form.append(text_input);
+                form.append(postid_input);
+                form.append(posttype_input);
+                if (currentRefFid) {
+                    form.append($('<input type="hidden" name="ref_fid" />').attr('value', currentRefFid));
+                }
+
+                form.hide().appendTo(document.body);
+                form.get(0).submit();
+                return false;
+            });
+
+            // 「回复此楼」：记住楼层 id，打开回复框
+            $(document).on('click', '.btn-quote', function () {
+                currentRefFid = $(this).attr('data-fid') || '';
+                var who = $(this).attr('data-name') || '';
+                $('#quotingTip').text(who ? ('正在回复 ' + who + ' 的楼层，提交后将显示为楼中楼回复') : '').toggle(!!who);
+                $('#modal-container-677194').modal('show');
+                $('#reply_text').focus();
+            });
+            // 从「回复帖子」按钮进来时取消楼层引用（「回复此楼」不带 relatedTarget，保留引用）
+            $('#modal-container-677194').on('show.bs.modal', function (e) {
+                if (e.relatedTarget && !$(e.relatedTarget).hasClass('btn-quote')) {
+                    currentRefFid = '';
+                    $('#quotingTip').text('').hide();
+                }
+            });
+        });
+    </script>
+
+</head>
+<body>
+
+<!-- ======================= 顶部导航 ======================= -->
+<nav class="navbar navbar-default navbar-fixed-top" role="navigation">
+    <div class="container">
+        <div class="navbar-header">
+            <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#seta-navbar"
+                    aria-expanded="false">
+                <span class="sr-only">展开导航</span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+                <span class="icon-bar"></span>
+            </button>
+            <a class="navbar-brand" href="index">课程论坛</a>
+        </div>
+        <div class="collapse navbar-collapse" id="seta-navbar">
+            <ul class="nav navbar-nav navbar-right">
+                <li>
+                    <a href="index"><span class="glyphicon glyphicon-comment"></span>论坛首页</a>
+                </li>
+                <li>
+                    <a href="returnCenter"><span class="glyphicon glyphicon-home"></span>返回个人中心</a>
+                </li>
+                <li class="dropdown">
+                    <a href="#" class="dropdown-toggle" data-toggle="dropdown" role="button"
+                       aria-haspopup="true" aria-expanded="false">
+                        <span class="glyphicon glyphicon-list"></span>帖子管理<strong class="caret"></strong>
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li><a href="myposts"><span class="glyphicon glyphicon-file"></span>我的发表</a></li>
+                        <li><a href="myreply"><span class="glyphicon glyphicon-comment"></span>我的回复</a></li>
+                    </ul>
+                </li>
+                <li>
+                    <a href="../logout/logout"><span class="glyphicon glyphicon-off"></span>登出</a>
+                </li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<!-- 回帖 JS 所需的隐藏域：目标帖 id 与帖子类型 -->
+<input type="text" style="display:none;" id="post_id" th:value="${postId}"/>
+<input type="text" style="display:none;" id="post_type" th:value="${type}"/>
+
+<main class="seta-main">
+    <div class="container">
+
+        <div class="seta-mt">
+            <ul class="breadcrumb">
+                <li><a href="index">课程论坛</a></li>
+                <li class="active">帖子详情</li>
+            </ul>
+        </div>
+
+        <!-- ======================= 帖子正文 ======================= -->
+        <article class="seta-card">
+            <div class="seta-card__head">
+                <h1 class="seta-section__title" th:text="${title}"></h1>
+                <span class="seta-chip seta-chip--primary">
+                    <span class="glyphicon glyphicon-star"></span>热度<span th:text="'  '+${hotness}"></span>
+                </span>
+            </div>
+            <div class="seta-card__body">
+                <div class="seta-flex seta-mb">
+                    <span class="seta-avatar seta-avatar--sm"
+                          th:text="${#strings.isEmpty(postUname) ? '?' : #strings.substring(postUname,0,1)}"></span>
+                    <span class="seta-chip">
+                        <span class="glyphicon glyphicon-user"></span><span th:text="${postUname}"></span>
+                    </span>
+                    <span class="seta-chip">
+                        <span class="glyphicon glyphicon-time"></span><span th:text="${postDate}"></span>
+                    </span>
+                    <span class="seta-chip seta-chip--primary">
+                        <span class="glyphicon glyphicon-tag"></span><span th:text="${type == 'group'} ? ${gname} : ${coname}"></span>
+                    </span>
+                </div>
+                <div class="seta-prose" th:text="${content}"></div>
+            </div>
+            <div class="seta-card__foot">
+                <a id="modal-677194" href="#modal-container-677194" role="button" class="btn btn-primary"
+                   data-toggle="modal">
+                    <span class="glyphicon glyphicon-send"></span>回复帖子
+                </a>
+                <a th:if="${canDelete}"
+                   th:href="'delete?delType=post&entry=' + ${type} + '&id=' + ${postId} + '&back=index'"
+                   class="btn btn-default"
+                   onclick="return confirm('确定删除该帖子吗？')">
+                    <span class="glyphicon glyphicon-trash"></span>删除帖子
+                </a>
+            </div>
+        </article>
+
+        <!-- ======================= 全部回复 ======================= -->
+        <div class="seta-section">
+            <div>
+                <span class="seta-section__eyebrow">Replies</span>
+                <h2 class="seta-section__title">全部回复</h2>
+                <p class="seta-section__desc">按楼层顺序排列，每页显示 5 条；回复可引用某一楼层形成楼中楼。</p>
+            </div>
+        </div>
+
+        <div class="seta-card">
+            <div class="seta-card__body">
+                <ul class="seta-list" th:unless="${#lists.isEmpty(floors)}">
+                    <li th:each="f : ${floors}">
+                        <span class="seta-avatar seta-avatar--sm seta-avatar--cyan"
+                              th:text="${#strings.isEmpty(f['name']) ? '?' : #strings.substring(f['name'],0,1)}"></span>
+                        <div class="seta-grow">
+                            <div class="seta-flex seta-flex--between">
+                                <span class="seta-flex">
+                                    <strong class="seta-ink" th:text="${f['name']}"></strong>
+                                    <span class="seta-chip seta-chip--primary" th:text="${f['utype']}"></span>
+                                </span>
+                                <span class="seta-tiny seta-muted" th:text="${f['postDate']}"></span>
+                            </div>
+                            <blockquote class="seta-quote seta-tiny seta-muted"
+                                        th:if="${!#strings.isEmpty(f['quoteLine'])}"
+                                        th:text="${f['quoteLine']}"></blockquote>
+                            <div class="seta-prose" th:text="${f['content']}"></div>
+                            <div class="seta-mt">
+                                <a href="javascript:void(0)" class="btn btn-xs btn-default btn-quote"
+                                   th:attr="data-fid=${f['floorId']},data-name=${f['name']}">回复此楼</a>
+                            </div>
+                        </div>
+                    </li>
+                </ul>
+
+                <div class="seta-empty" th:if="${#lists.isEmpty(floors)}">
+                    <div class="seta-empty__icon"><span class="glyphicon glyphicon-inbox"></span></div>
+                    <div class="seta-empty__title">还没有回复</div>
+                    <p class="seta-mb-0">成为第一个回复的人，帮助同学把问题讨论清楚。</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================= 回复弹窗 ======================= -->
+        <div class="modal fade" id="modal-container-677194" role="dialog" aria-labelledby="reply-modal-label"
+             aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <button type="button" class="close" data-dismiss="modal" aria-hidden="true">&times;</button>
+                        <h4 class="modal-title" id="reply-modal-label">
+                            <span class="glyphicon glyphicon-send"></span>请输入回复内容
+                        </h4>
+                    </div>
+                    <div class="modal-body">
+                        <div id="quotingTip" class="alert alert-info" style="display:none"></div>
+                        <form role="form" action="reply" method="POST">
+                            <div class="form-group seta-mb-0">
+                                <label for="reply_text">回复内容</label>
+                                <textarea id="reply_text" name="reply_text" class="form-control" rows="6"
+                                          placeholder="写下你的看法、补充或追问……"></textarea>
+                                <span class="help-block">回复将以当前登录身份显示在帖子下方。</span>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-default" data-dismiss="modal">关闭</button>
+                        <button id="submit_button" type="button" class="btn btn-primary">
+                            <span class="glyphicon glyphicon-send"></span>回复
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<!-- ======================= 页脚 ======================= -->
+<footer class="footer">
+    <div class="container">
+        <div class="row footer-top">
+            <div class="col-md-6">
+                <div class="footer-brand">软件工程教学辅助系统</div>
+                <p>
+                    成员组成: 崔杰伦/刘志波/段美卉/朱梓琪/于欣哲
+                </p>
+            </div>
+            <div class="col-md-6">
+                <div class="row about">
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>课外学习</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="http://www.softwareengineerinsider.com/">Software Engineer Insider</a></li>
+                            <li><a href="http://www.tutorialspoint.com/cmmi/">SEI CMMI Tutorial</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6 col-sm-6 col-xs-6">
+                        <h4>友情链接</h4>
+                        <ul class="list-unstyled">
+                            <li><a href="https://jwc.bttc.edu.cn/">包头师范学院教务系统</a></li>
+                            <li><a href="https://xxkxyjsxy.bttc.edu.cn/">信息科学与技术学院</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="row footer-bottom">
+            <ul class="list-inline text-center">
+                <li>软件工程[10]</li>
+            </ul>
+        </div>
+    </div>
+</footer>
+</body>
+</html>
