@@ -43,4 +43,5 @@ exec java -Xmx256m -Xss512k -jar /app/app.jar \
   --spring.datasource.url="jdbc:mysql://127.0.0.1:3306/software_eng?useSSL=false&allowPublicKeyRetrieval=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai" \
   --spring.datasource.username=seta \
   --spring.datasource.password=seta2016 \
-  --spring.sql.init.mode=never
+  --spring.sql.init.mode=always \
+  --spring.sql.init.schema-locations=classpath:sql/demo-data.sql
